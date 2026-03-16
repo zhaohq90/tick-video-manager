@@ -205,59 +205,46 @@ const videosPath = path.join(sourceDataPath, 'db_videos.js');
   async saveServerData() {
     const serverDataPath = config.paths.serverData;
 
-    // 保存视频数据
-    await fs.writeJson(
-      path.join(serverDataPath, 'videos.json'),
-      this.videos,
-      { spaces: 2 }
-    );
+    await fs.writeJson(path.join(serverDataPath, 'videos.json'), this.videos, { spaces: 2 });
+    await fs.writeJson(path.join(serverDataPath, 'authors.json'), this.authors, { spaces: 2 });
+    await fs.writeJson(path.join(serverDataPath, 'categories.json'), this.categories, { spaces: 2 });
+    await fs.writeJson(path.join(serverDataPath, 'texts.json'), this.texts, { spaces: 2 });
+    await fs.writeJson(path.join(serverDataPath, 'deleted.json'), this.deletedVideos, { spaces: 2 });
 
-    // 保存作者数据
-    await fs.writeJson(
-      path.join(serverDataPath, 'authors.json'),
-      this.authors,
-      { spaces: 2 }
-    );
+    await fs.writeJson(path.join(serverDataPath, 'following.json'), this.following, { spaces: 2 });
+    await fs.writeJson(path.join(serverDataPath, 'likes.json'), [...this.likes], { spaces: 2 });
+    await fs.writeJson(path.join(serverDataPath, 'bookmarked.json'), {
+      downloaded: [...(this.bookmarked.downloaded || [])],
+      masterList: [...(this.bookmarked.masterList || [])]
+    }, { spaces: 2 });
 
-    // 保存分类数据
-    await fs.writeJson(
-      path.join(serverDataPath, 'categories.json'),
-      this.categories,
-      { spaces: 2 }
-    );
-
-    // 保存已删除记录
-    await fs.writeJson(
-      path.join(serverDataPath, 'deleted.json'),
-      this.deletedVideos,
-      { spaces: 2 }
-    );
-
-    // 保存同步信息
-    await fs.writeJson(
-      path.join(serverDataPath, 'sync-info.json'),
-      {
-        lastSync: Date.now(),
-        version: '1.0.0'
-      },
-      { spaces: 2 }
-    );
+    await fs.writeJson(path.join(serverDataPath, 'sync-info.json'), { lastSync: Date.now(), version: '1.0.0' }, { spaces: 2 });
   }
 
-  /**
-   * 加载服务数据
-   */
   async loadServerData() {
     const serverDataPath = config.paths.serverData;
 
     this.videos = await fs.readJson(path.join(serverDataPath, 'videos.json')).catch(() => ({}));
     this.authors = await fs.readJson(path.join(serverDataPath, 'authors.json')).catch(() => ({}));
+    this.texts = await fs.readJson(path.join(serverDataPath, 'texts.json')).catch(() => ({}));
     this.categories = await fs.readJson(path.join(serverDataPath, 'categories.json')).catch(() => ({
       following: [],
       bookmarked: [],
       likes: []
     }));
     this.deletedVideos = await fs.readJson(path.join(serverDataPath, 'deleted.json')).catch(() => ({}));
+
+    const followingData = await fs.readJson(path.join(serverDataPath, 'following.json')).catch(() => ({}));
+    this.following = followingData;
+
+    const likesData = await fs.readJson(path.join(serverDataPath, 'likes.json')).catch(() => []);
+    this.likes = new Set(likesData);
+
+    const bookmarkedData = await fs.readJson(path.join(serverDataPath, 'bookmarked.json')).catch(() => ({ downloaded: [] }));
+    this.bookmarked = {
+      downloaded: new Set(bookmarkedData.downloaded || []),
+      masterList: new Set(bookmarkedData.masterList || [])
+    };
   }
 
   /**
@@ -453,9 +440,63 @@ const videosPath = path.join(sourceDataPath, 'db_videos.js');
     return null;
   }
 
-  /**
-   * 获取统计信息
-   */
+  getFollowingAuthors() {
+    const authorItems = this.following?.authorItems || {};
+    const authors = [];
+
+    for (const authorId in authorItems) {
+      const authorData = authorItems[authorId];
+      const author = this.authors[authorId];
+
+      if (!author) continue;
+
+      const videoIds = authorData?.inFolder || [];
+      authors.push({
+        id: authorId,
+        nickname: author.nicknames?.[0] || '未知',
+        nicknames: author.nicknames || [],
+        videoCount: videoIds.length,
+        followerCount: author.followerCount || 0,
+        signature: author.signature || ''
+      });
+    }
+
+    authors.sort((a, b) => a.nickname.localeCompare(b.nickname, 'zh'));
+    return authors;
+  }
+
+  getAuthorVideos(authorId) {
+    const authorItems = this.following?.authorItems || {};
+    const authorData = authorItems[authorId];
+
+    if (!authorData) return [];
+
+    const videoIds = authorData.inFolder || [];
+    const author = this.authors[authorId] || {};
+
+    const videos = videoIds.map(id => {
+      const video = this.videos[id];
+      if (!video) return null;
+
+      const deletedInfo = this.deletedVideos[id];
+      const desc = this.texts[id] || video.desc || '';
+
+      return {
+        id,
+        ...video,
+        desc,
+        authorName: author.nicknames?.[0] || '未知',
+        authorNames: author.nicknames || [],
+        status: deletedInfo ? deletedInfo.status : 'normal',
+        deletedAt: deletedInfo ? deletedInfo.deletedAt : null,
+        category: 'following'
+      };
+    }).filter(v => v !== null && !this.deletedVideos[v.id]);
+
+    videos.sort((a, b) => (b.createTime || 0) - (a.createTime || 0));
+    return videos;
+  }
+
   getStats() {
     const totalVideos = Object.keys(this.videos).length;
     const totalAuthors = Object.keys(this.authors).length;

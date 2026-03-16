@@ -12,6 +12,8 @@ app.use(express.json());
 
 app.use('/api', apiRoutes);
 
+app.use('/data', express.static(path.join(__dirname, '../data')));
+
 const publicPath = path.join(__dirname, 'public');
 app.use(express.static(publicPath));
 

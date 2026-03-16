@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import Header from './components/Header';
 import VideoList from './components/VideoList';
+import FollowingView from './components/FollowingView';
 import TrashView from './components/TrashView';
 import Modal from './components/Modal';
 import './styles.css';
@@ -23,10 +24,10 @@ function App() {
     { key: 'trash', label: `回收站 (${deletedCount})` }
   ];
 
-  const fetchVideos = async () => {
+  const fetchVideos = async (category) => {
     setLoading(true);
     try {
-      const res = await fetch(`/api/videos?category=${activeTab}&search=${searchTerm}`);
+      const res = await fetch(`/api/videos?category=${category}&search=${searchTerm}`);
       const data = await res.json();
       setVideos(data.videos || []);
     } catch (e) {
@@ -62,9 +63,9 @@ function App() {
   }, []);
 
   useEffect(() => {
-    if (activeTab !== 'trash') {
+    if (activeTab !== 'trash' && activeTab !== 'following') {
       setSelectedIds(new Set());
-      fetchVideos();
+      fetchVideos(activeTab);
     }
   }, [activeTab, searchTerm]);
 
@@ -94,7 +95,9 @@ function App() {
         });
       }
       setSelectedIds(new Set());
-      fetchVideos();
+      if (activeTab !== 'following') {
+        fetchVideos(activeTab);
+      }
       fetchTrashVideos();
       setModal({ show: false, type: '', data: null });
     } catch (e) {
@@ -172,16 +175,6 @@ function App() {
   return (
     <>
       <Header tabs={tabs} activeTab={activeTab} onTabChange={setActiveTab} storageStats={storageStats} />
-      <div className="stats-bar">
-        {activeTab !== 'trash' ? (
-          <>
-            <span>共 {videos.length} 个视频</span>
-            {selectedIds.size > 0 && <span>| 已选择 {selectedIds.size} 个</span>}
-          </>
-        ) : (
-          <span>回收站共 {trashVideos.length} 个视频</span>
-        )}
-      </div>
       <main>
         {activeTab === 'trash' ? (
           <TrashView
@@ -190,6 +183,11 @@ function App() {
             onPermanentDelete={handlePermanentDelete}
             onEmptyTrash={handleEmptyTrash}
             loading={loading}
+          />
+        ) : activeTab === 'following' ? (
+          <FollowingView
+            onDelete={(videoId) => setModal({ show: true, type: 'delete', data: { videoIds: [videoId], count: 1 } })}
+            onBatchDelete={(videoIds) => setModal({ show: true, type: 'delete', data: { videoIds, count: videoIds.length } })}
           />
         ) : (
           <VideoList

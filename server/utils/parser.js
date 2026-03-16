@@ -91,6 +91,8 @@ async function parseLikesFile(content) {
       const parsed = tryParseJson(decompressed);
       if (parsed && parsed.likes && Array.isArray(parsed.likes)) {
         return new Set(parsed.likes);
+      } else if (parsed && parsed.likes && Array.isArray(parsed.likes.masterList)) {
+        return new Set(parsed.likes.masterList);
       } else if (Array.isArray(parsed)) {
         return new Set(parsed);
       }

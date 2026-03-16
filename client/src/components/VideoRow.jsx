@@ -19,11 +19,11 @@ function VideoRow({ video, category, selected, onToggleSelect, onDelete }) {
 
   const getCoverPath = () => {
     if (category === 'following') {
-      return `data/关注/${video.authorId}/封面/${video.id}.jpg`;
+      return `/data/关注/${video.authorId}/封面/${video.id}.jpg`;
     } else if (category === 'bookmarked') {
-      return `data/收藏/封面/${video.id}.jpg`;
+      return `/data/收藏/封面/${video.id}.jpg`;
     } else {
-      return `data/点赞/封面/${video.id}.jpg`;
+      return `/data/点赞/封面/${video.id}.jpg`;
     }
   };
 
