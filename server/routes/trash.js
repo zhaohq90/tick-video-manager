@@ -2,20 +2,13 @@ const express = require('express');
 const router = express.Router();
 const dataService = require('../services/dataService');
 const fileService = require('../services/fileService');
+const logger = require('../utils/logger');
 
-/**
- * GET /api/trash
- * 获取回收站列表
- */
 router.get('/', (req, res) => {
   const videos = dataService.getTrashVideos();
   res.json({ videos, total: videos.length });
 });
 
-/**
- * POST /api/trash/empty
- * 清理回收站（物理移动文件）
- */
 router.post('/empty', async (req, res) => {
   try {
     const trashVideos = dataService.getTrashVideos();
@@ -30,19 +23,15 @@ router.post('/empty', async (req, res) => {
 
     for (const video of toMove) {
       try {
-        const authorId = dataService.videos[video.id]?.authorId;
+        const authorId = video.authorId;
         await fileService.moveToTrash(video.id, video.category, authorId);
-
-        // 更新状态为已清理
-        dataService.deletedVideos[video.id].status = 'trashed';
-        dataService.deletedVideos[video.id].trashedAt = new Date().toISOString();
         movedCount++;
       } catch (e) {
         errors.push({ videoId: video.id, error: e.message });
       }
     }
 
-    await dataService.saveServerData();
+    await logger.logEmptyTrash(movedCount);
 
     res.json({
       success: true,
@@ -55,69 +44,26 @@ router.post('/empty', async (req, res) => {
   }
 });
 
-/**
- * POST /api/trash/:id/restore
- * 从回收站恢复文件
- */
 router.post('/:id/restore', async (req, res) => {
   try {
-    const video = dataService.getVideo(req.params.id);
-    if (!video) {
-      return res.status(404).json({ error: '视频不存在' });
-    }
-
-    const deletedInfo = dataService.deletedVideos[req.params.id];
-    if (!deletedInfo) {
-      return res.status(400).json({ error: '视频不在回收站中' });
-    }
-
-    // 如果文件已移动到回收站目录，需要物理恢复
-    if (deletedInfo.status === 'trashed') {
-      const authorId = dataService.videos[req.params.id]?.authorId;
-      await fileService.restoreFromTrash(req.params.id, deletedInfo.category, authorId);
-    }
-
-    // 清除删除标记
-    delete dataService.deletedVideos[req.params.id];
-    await dataService.saveServerData();
-
+    const result = await dataService.restoreVideo(req.params.id);
     res.json({ success: true, message: '视频已恢复' });
   } catch (e) {
     res.status(400).json({ error: e.message });
   }
 });
 
-/**
- * DELETE /api/trash/:id
- * 彻底删除单个视频
- */
 router.delete('/:id', async (req, res) => {
   try {
-    const deletedInfo = dataService.deletedVideos[req.params.id];
-    if (!deletedInfo) {
-      return res.status(404).json({ error: '视频不在回收站中' });
-    }
-
-    // 如果文件已移动到回收站，删除物理文件
-    if (deletedInfo.status === 'trashed') {
-      const authorId = dataService.videos[req.params.id]?.authorId;
-      await fileService.permanentDelete(req.params.id, deletedInfo.category, authorId);
-    }
-
-    // 从数据中移除
-    delete dataService.deletedVideos[req.params.id];
-    await dataService.saveServerData();
-
+    const stmt = dataService.db.prepare('DELETE FROM deleted_videos WHERE video_id = ?');
+    stmt.run(req.params.id);
+    await logger.logPermanentDelete(req.params.id);
     res.json({ success: true, message: '视频已彻底删除' });
   } catch (e) {
     res.status(400).json({ error: e.message });
   }
 });
 
-/**
- * POST /api/trash/batch-delete
- * 批量彻底删除
- */
 router.post('/batch-delete', async (req, res) => {
   const { videoIds } = req.body;
 
@@ -126,22 +72,15 @@ router.post('/batch-delete', async (req, res) => {
   }
 
   try {
+    const stmt = dataService.db.prepare('DELETE FROM deleted_videos WHERE video_id = ?');
     let deletedCount = 0;
 
     for (const videoId of videoIds) {
-      const deletedInfo = dataService.deletedVideos[videoId];
-      if (!deletedInfo) continue;
-
-      if (deletedInfo.status === 'trashed') {
-        const authorId = dataService.videos[videoId]?.authorId;
-        await fileService.permanentDelete(videoId, deletedInfo.category, authorId);
-      }
-
-      delete dataService.deletedVideos[videoId];
-      deletedCount++;
+      const result = stmt.run(videoId);
+      if (result.changes > 0) deletedCount++;
     }
 
-    await dataService.saveServerData();
+    await logger.logOperation('BATCH_PERMANENT_DELETE', { count: deletedCount, videoIds: videoIds.slice(0, 10) });
 
     res.json({ success: true, count: deletedCount, message: `已彻底删除 ${deletedCount} 个视频` });
   } catch (e) {

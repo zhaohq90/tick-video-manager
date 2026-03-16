@@ -1,15 +1,13 @@
-/**
- * 数据服务
- * 负责读取源数据、生成服务数据、管理数据状态
- */
-
 const fs = require('fs-extra');
 const path = require('path');
+const Database = require('better-sqlite3');
 const parser = require('../utils/parser');
 const config = require('../config');
+const logger = require('../utils/logger');
 
 class DataService {
   constructor() {
+    this.db = null;
     this.videos = {};
     this.authors = {};
     this.likes = new Set();
@@ -17,211 +15,54 @@ class DataService {
     this.following = {};
     this.facts = {};
     this.texts = {};
-
     this.categories = {
       following: [],
       bookmarked: [],
       likes: []
     };
-
-    this.deletedVideos = {};
   }
 
-  /**
-   * 初始化：同步源数据
-   */
   async init() {
-    await this.ensureServerDataDir();
-    await this.loadOrSyncData();
+    await this.ensureDirs();
+    await logger.init();
+    await this.initDatabase();
+    await this.loadData();
   }
 
-  /**
-   * 确保服务数据目录存在
-   */
-  async ensureServerDataDir() {
+  async ensureDirs() {
     await fs.ensureDir(config.paths.serverData);
+    await fs.ensureDir(config.paths.logs);
+    await fs.ensureDir(path.join(config.paths.logs, 'sync'));
     await fs.ensureDir(path.join(config.paths.trash, '.metadata'));
   }
 
-  /**
-   * 加载或同步数据
-   */
-  async loadOrSyncData() {
-    const serverDataPath = path.join(config.paths.serverData, 'videos.json');
-    const syncInfoPath = path.join(config.paths.serverData, 'sync-info.json');
+  async initDatabase() {
+    const dbPath = path.join(config.paths.serverData, 'data.db');
+    this.db = new Database(dbPath);
+    this.db.pragma('journal_mode = WAL');
 
-    // 检查是否需要同步
-    const needsSync = await this.checkNeedsSync();
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS deleted_videos (
+        video_id TEXT PRIMARY KEY,
+        status TEXT NOT NULL,
+        deleted_at TEXT NOT NULL,
+        category TEXT,
+        reason TEXT,
+        video_data TEXT
+      );
 
-    if (needsSync) {
-      console.log('检测到源数据变化，正在同步...');
-      await this.syncFromSource();
-    } else if (await fs.pathExists(serverDataPath)) {
-      console.log('加载已同步的数据...');
-      await this.loadServerData();
-    } else {
-      console.log('首次运行，正在同步源数据...');
-      await this.syncFromSource();
-    }
+      CREATE TABLE IF NOT EXISTS sync_logs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        log_file TEXT NOT NULL,
+        sync_time TEXT NOT NULL,
+        total_read INTEGER DEFAULT 0,
+        total_written INTEGER DEFAULT 0,
+        total_skipped INTEGER DEFAULT 0
+      );
+    `);
   }
 
-  /**
-   * 检查是否需要同步
-   */
-  async checkNeedsSync() {
-    const syncInfoPath = path.join(config.paths.serverData, 'sync-info.json');
-
-    if (!await fs.pathExists(syncInfoPath)) {
-      return true;
-    }
-
-    try {
-      const syncInfo = await fs.readJson(syncInfoPath);
-      const sourceDataPath = config.paths.sourceData;
-
-      // 检查源数据文件的修改时间
-      const dbFiles = ['db_videos.js', 'db_authors.js', 'db_likes.js', 'db_bookmarked.js', 'db_following.js'];
-
-      for (const file of dbFiles) {
-        const filePath = path.join(sourceDataPath, file);
-        if (await fs.pathExists(filePath)) {
-          const stats = await fs.stat(filePath);
-          if (!syncInfo.lastSync || stats.mtimeMs > syncInfo.lastSync) {
-            return true;
-          }
-        }
-      }
-
-      return false;
-    } catch (e) {
-      return true;
-    }
-  }
-
-  /**
-   * 从源数据同步
-   */
-  async syncFromSource() {
-    const sourceDataPath = config.paths.sourceData;
-
-    // 读取并解析源数据文件
-    try {
-      // 解析视频数据
-const videosPath = path.join(sourceDataPath, 'db_videos.js');
-      if (await fs.pathExists(videosPath)) {
-        const content = await fs.readFile(videosPath, 'utf-8');
-        this.videos = await parser.parseVideosFile(content);
-      }
-
-      const authorsPath = path.join(sourceDataPath, 'db_authors.js');
-      if (await fs.pathExists(authorsPath)) {
-        const content = await fs.readFile(authorsPath, 'utf-8');
-        this.authors = await parser.parseAuthorsFile(content);
-      }
-
-      const likesPath = path.join(sourceDataPath, 'db_likes.js');
-      if (await fs.pathExists(likesPath)) {
-        const content = await fs.readFile(likesPath, 'utf-8');
-        this.likes = await parser.parseLikesFile(content);
-      }
-
-      const bookmarkedPath = path.join(sourceDataPath, 'db_bookmarked.js');
-      if (await fs.pathExists(bookmarkedPath)) {
-        const content = await fs.readFile(bookmarkedPath, 'utf-8');
-        this.bookmarked = await parser.parseBookmarkedFile(content);
-      }
-
-      const followingPath = path.join(sourceDataPath, 'db_following.js');
-      if (await fs.pathExists(followingPath)) {
-        const content = await fs.readFile(followingPath, 'utf-8');
-        this.following = await parser.parseFollowingFile(content);
-      }
-
-      const textsPath = path.join(sourceDataPath, 'db_texts.js');
-      if (await fs.pathExists(textsPath)) {
-        const content = await fs.readFile(textsPath, 'utf-8');
-        this.texts = await parser.parseTextsFile(content);
-      }
-
-      const factsPath = path.join(sourceDataPath, 'facts.json');
-      if (await fs.pathExists(factsPath)) {
-        const content = await fs.readFile(factsPath, 'utf-8');
-        this.facts = parser.parseFactsFile(content);
-      }
-
-      // 构建分类索引
-      this.buildCategoryIndex();
-
-      // 加载已删除记录
-      await this.loadDeletedRecords();
-
-      // 保存服务数据
-      await this.saveServerData();
-
-      console.log('数据同步完成');
-    } catch (e) {
-      console.error('数据同步失败:', e.message);
-      throw e;
-    }
-  }
-
-  /**
-   * 构建分类索引
-   */
-  buildCategoryIndex() {
-    // 点赞视频
-    this.categories.likes = [...this.likes];
-
-    // 收藏视频
-    this.categories.bookmarked = [...(this.bookmarked.downloaded || [])];
-
-    // 关注视频（从 following 数据中提取）
-    this.categories.following = [];
-    if (this.following && this.following.authorItems) {
-      for (const authorId in this.following.authorItems) {
-        const authorData = this.following.authorItems[authorId];
-        if (authorData && authorData.inFolder) {
-          this.categories.following.push(...authorData.inFolder);
-        }
-      }
-    }
-  }
-
-  /**
-   * 加载已删除记录
-   */
-  async loadDeletedRecords() {
-    const deletedPath = path.join(config.paths.serverData, 'deleted.json');
-    if (await fs.pathExists(deletedPath)) {
-      this.deletedVideos = await fs.readJson(deletedPath);
-    } else {
-      this.deletedVideos = {};
-    }
-  }
-
-  /**
-   * 保存服务数据
-   */
-  async saveServerData() {
-    const serverDataPath = config.paths.serverData;
-
-    await fs.writeJson(path.join(serverDataPath, 'videos.json'), this.videos, { spaces: 2 });
-    await fs.writeJson(path.join(serverDataPath, 'authors.json'), this.authors, { spaces: 2 });
-    await fs.writeJson(path.join(serverDataPath, 'categories.json'), this.categories, { spaces: 2 });
-    await fs.writeJson(path.join(serverDataPath, 'texts.json'), this.texts, { spaces: 2 });
-    await fs.writeJson(path.join(serverDataPath, 'deleted.json'), this.deletedVideos, { spaces: 2 });
-
-    await fs.writeJson(path.join(serverDataPath, 'following.json'), this.following, { spaces: 2 });
-    await fs.writeJson(path.join(serverDataPath, 'likes.json'), [...this.likes], { spaces: 2 });
-    await fs.writeJson(path.join(serverDataPath, 'bookmarked.json'), {
-      downloaded: [...(this.bookmarked.downloaded || [])],
-      masterList: [...(this.bookmarked.masterList || [])]
-    }, { spaces: 2 });
-
-    await fs.writeJson(path.join(serverDataPath, 'sync-info.json'), { lastSync: Date.now(), version: '1.0.0' }, { spaces: 2 });
-  }
-
-  async loadServerData() {
+  async loadData() {
     const serverDataPath = config.paths.serverData;
 
     this.videos = await fs.readJson(path.join(serverDataPath, 'videos.json')).catch(() => ({}));
@@ -232,7 +73,6 @@ const videosPath = path.join(sourceDataPath, 'db_videos.js');
       bookmarked: [],
       likes: []
     }));
-    this.deletedVideos = await fs.readJson(path.join(serverDataPath, 'deleted.json')).catch(() => ({}));
 
     const followingData = await fs.readJson(path.join(serverDataPath, 'following.json')).catch(() => ({}));
     this.following = followingData;
@@ -247,29 +87,324 @@ const videosPath = path.join(sourceDataPath, 'db_videos.js');
     };
   }
 
-  /**
-   * 获取视频列表
-   * @param {string} category - 分类：following, bookmarked, likes
-   * @param {object} options - 选项：includeDeleted, search, sortBy, sortOrder
-   */
-  getVideos(category, options = {}) {
-    const { includeDeleted = false, search = '', sortBy = 'createTime', sortOrder = 'desc' } = options;
+  getDeletedVideoIds() {
+    const stmt = this.db.prepare('SELECT video_id FROM deleted_videos');
+    const rows = stmt.all();
+    return new Set(rows.map(r => r.video_id));
+  }
 
-    // 获取该分类的视频 ID
-    let videoIds = this.categories[category] || [];
+  async refreshData() {
+    const logFileName = logger.getSyncLogFileName();
+    const log = [];
 
-    // 过滤已删除的（如果不包含）
-    if (!includeDeleted) {
-      videoIds = videoIds.filter(id => !this.deletedVideos[id]);
+    log.push(`=== 数据刷新开始 ${new Date().toISOString()} ===`);
+    log.push('');
+
+    const deletedIds = this.getDeletedVideoIds();
+    log.push(`已删除视频数: ${deletedIds.size}`);
+    log.push('');
+
+    const sourceDataPath = config.paths.sourceData;
+    const stats = {
+      videosRead: 0,
+      videosWritten: 0,
+      videosSkipped: 0,
+      authorsRead: 0,
+      authorsWritten: 0,
+      likesRead: 0,
+      likesWritten: 0,
+      likesSkipped: 0,
+      bookmarkedRead: 0,
+      bookmarkedWritten: 0,
+      bookmarkedSkipped: 0,
+      followingRead: 0,
+      followingWritten: 0,
+      followingSkipped: 0,
+      textsRead: 0
+    };
+
+    try {
+      const videosPath = path.join(sourceDataPath, 'db_videos.js');
+      if (await fs.pathExists(videosPath)) {
+        const content = await fs.readFile(videosPath, 'utf-8');
+        const sourceVideos = await parser.parseVideosFile(content);
+        stats.videosRead = Object.keys(sourceVideos).length;
+
+        const newVideos = {};
+        const skippedVideos = [];
+
+        for (const id in sourceVideos) {
+          if (deletedIds.has(id)) {
+            skippedVideos.push(id);
+            stats.videosSkipped++;
+          } else {
+            newVideos[id] = sourceVideos[id];
+            stats.videosWritten++;
+          }
+        }
+
+        this.videos = newVideos;
+        log.push(`视频: 读取 ${stats.videosRead}, 写入 ${stats.videosWritten}, 跳过 ${stats.videosSkipped}`);
+        if (skippedVideos.length > 0) {
+          log.push(`  跳过的视频ID: ${skippedVideos.slice(0, 10).join(', ')}${skippedVideos.length > 10 ? '...' : ''}`);
+        }
+      }
+
+      const authorsPath = path.join(sourceDataPath, 'db_authors.js');
+      if (await fs.pathExists(authorsPath)) {
+        const content = await fs.readFile(authorsPath, 'utf-8');
+        this.authors = await parser.parseAuthorsFile(content);
+        stats.authorsRead = Object.keys(this.authors).length;
+        stats.authorsWritten = stats.authorsRead;
+        log.push(`作者: 读取 ${stats.authorsRead}`);
+      }
+
+      const likesPath = path.join(sourceDataPath, 'db_likes.js');
+      if (await fs.pathExists(likesPath)) {
+        const content = await fs.readFile(likesPath, 'utf-8');
+        const sourceLikes = await parser.parseLikesFile(content);
+        stats.likesRead = sourceLikes.size;
+
+        this.likes = new Set();
+        for (const id of sourceLikes) {
+          if (deletedIds.has(id)) {
+            stats.likesSkipped++;
+          } else {
+            this.likes.add(id);
+            stats.likesWritten++;
+          }
+        }
+        log.push(`喜欢: 读取 ${stats.likesRead}, 写入 ${stats.likesWritten}, 跳过 ${stats.likesSkipped}`);
+      }
+
+      const bookmarkedPath = path.join(sourceDataPath, 'db_bookmarked.js');
+      if (await fs.pathExists(bookmarkedPath)) {
+        const content = await fs.readFile(bookmarkedPath, 'utf-8');
+        const sourceBookmarked = await parser.parseBookmarkedFile(content);
+        const sourceIds = [...(sourceBookmarked.downloaded || [])];
+        stats.bookmarkedRead = sourceIds.length;
+
+        const newDownloaded = new Set();
+        for (const id of sourceIds) {
+          if (deletedIds.has(id)) {
+            stats.bookmarkedSkipped++;
+          } else {
+            newDownloaded.add(id);
+            stats.bookmarkedWritten++;
+          }
+        }
+        this.bookmarked = {
+          downloaded: newDownloaded,
+          masterList: new Set(sourceBookmarked.masterList || [])
+        };
+        log.push(`收藏: 读取 ${stats.bookmarkedRead}, 写入 ${stats.bookmarkedWritten}, 跳过 ${stats.bookmarkedSkipped}`);
+      }
+
+      const followingPath = path.join(sourceDataPath, 'db_following.js');
+      if (await fs.pathExists(followingPath)) {
+        const content = await fs.readFile(followingPath, 'utf-8');
+        this.following = await parser.parseFollowingFile(content);
+        stats.followingRead = Object.keys(this.following.authorItems || {}).length;
+        stats.followingWritten = stats.followingRead;
+        log.push(`关注作者: 读取 ${stats.followingRead}`);
+      }
+
+      const textsPath = path.join(sourceDataPath, 'db_texts.js');
+      if (await fs.pathExists(textsPath)) {
+        const content = await fs.readFile(textsPath, 'utf-8');
+        this.texts = await parser.parseTextsFile(content);
+        stats.textsRead = Object.keys(this.texts).length;
+        log.push(`视频描述: 读取 ${stats.textsRead}`);
+      }
+
+      const factsPath = path.join(sourceDataPath, 'facts.json');
+      if (await fs.pathExists(factsPath)) {
+        const content = await fs.readFile(factsPath, 'utf-8');
+        this.facts = parser.parseFactsFile(content);
+      }
+
+      this.buildCategoryIndex(deletedIds);
+      await this.saveServerData();
+
+      const totalWritten = stats.videosWritten + stats.likesWritten + stats.bookmarkedWritten;
+      const totalSkipped = stats.videosSkipped + stats.likesSkipped + stats.bookmarkedSkipped;
+
+      const insertLog = this.db.prepare(`
+        INSERT INTO sync_logs (log_file, sync_time, total_read, total_written, total_skipped)
+        VALUES (?, ?, ?, ?, ?)
+      `);
+      insertLog.run(logFileName, new Date().toISOString(), stats.videosRead, totalWritten, totalSkipped);
+
+      log.push('');
+      log.push(`=== 数据刷新完成 ===`);
+      log.push(`总计写入: ${totalWritten}, 总计跳过(已删除): ${totalSkipped}`);
+
+      await logger.writeSyncLog(logFileName, log.join('\n'));
+      console.log(`数据刷新完成，日志: logs/sync/${logFileName}`);
+
+      return {
+        success: true,
+        logFile: logFileName,
+        stats: {
+          totalWritten,
+          totalSkipped
+        }
+      };
+    } catch (e) {
+      log.push('');
+      log.push(`错误: ${e.message}`);
+      await logger.writeSyncLog(logFileName, log.join('\n'));
+      throw e;
+    }
+  }
+
+  buildCategoryIndex(deletedIds = new Set()) {
+    this.categories.likes = [...this.likes].filter(id => !deletedIds.has(id));
+    this.categories.bookmarked = [...(this.bookmarked.downloaded || [])].filter(id => !deletedIds.has(id));
+
+    this.categories.following = [];
+    if (this.following && this.following.authorItems) {
+      for (const authorId in this.following.authorItems) {
+        const authorData = this.following.authorItems[authorId];
+        if (authorData && authorData.inFolder) {
+          for (const id of authorData.inFolder) {
+            if (!deletedIds.has(id)) {
+              this.categories.following.push(id);
+            }
+          }
+        }
+      }
+    }
+  }
+
+  async saveServerData() {
+    const serverDataPath = config.paths.serverData;
+
+    await fs.writeJson(path.join(serverDataPath, 'videos.json'), this.videos, { spaces: 2 });
+    await fs.writeJson(path.join(serverDataPath, 'authors.json'), this.authors, { spaces: 2 });
+    await fs.writeJson(path.join(serverDataPath, 'categories.json'), this.categories, { spaces: 2 });
+    await fs.writeJson(path.join(serverDataPath, 'texts.json'), this.texts, { spaces: 2 });
+
+    await fs.writeJson(path.join(serverDataPath, 'following.json'), this.following, { spaces: 2 });
+    await fs.writeJson(path.join(serverDataPath, 'likes.json'), [...this.likes], { spaces: 2 });
+    await fs.writeJson(path.join(serverDataPath, 'bookmarked.json'), {
+      downloaded: [...(this.bookmarked.downloaded || [])],
+      masterList: [...(this.bookmarked.masterList || [])]
+    }, { spaces: 2 });
+
+    await fs.writeJson(path.join(serverDataPath, 'sync-info.json'), { lastSync: Date.now(), version: '2.0.0' }, { spaces: 2 });
+  }
+
+  formatDateTime(date) {
+    const pad = n => n.toString().padStart(2, '0');
+    return `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}_${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}`;
+  }
+
+  async deleteVideo(videoId) {
+    const video = this.videos[videoId];
+    if (!video) {
+      throw new Error('视频不存在');
     }
 
-    // 构建视频列表
+    const author = this.authors[video.authorId] || {};
+    const desc = this.texts[videoId] || video.desc || '';
+    const videoData = JSON.stringify({
+      ...video,
+      desc,
+      authorName: author.nicknames?.[0] || '未知'
+    });
+
+    const category = this.getVideoCategory(videoId);
+
+    const stmt = this.db.prepare(`
+      INSERT OR REPLACE INTO deleted_videos (video_id, status, deleted_at, category, reason, video_data)
+      VALUES (?, ?, ?, ?, ?, ?)
+    `);
+    stmt.run(
+      videoId,
+      'deleted',
+      new Date().toISOString(),
+      category,
+      'user_delete',
+      videoData
+    );
+
+    await logger.logDelete(videoId, category);
+
+    return true;
+  }
+
+  async batchDeleteVideos(videoIds) {
+    const stmt = this.db.prepare(`
+      INSERT OR REPLACE INTO deleted_videos (video_id, status, deleted_at, category, reason, video_data)
+      VALUES (?, ?, ?, ?, ?, ?)
+    `);
+
+    let deletedCount = 0;
+
+    const insertMany = this.db.transaction((ids) => {
+      for (const videoId of ids) {
+        const video = this.videos[videoId];
+        if (video) {
+          const author = this.authors[video.authorId] || {};
+          const desc = this.texts[videoId] || video.desc || '';
+          const videoData = JSON.stringify({
+            ...video,
+            desc,
+            authorName: author.nicknames?.[0] || '未知'
+          });
+          const category = this.getVideoCategory(videoId);
+          stmt.run(
+            videoId,
+            'deleted',
+            new Date().toISOString(),
+            category,
+            'user_delete',
+            videoData
+          );
+          deletedCount++;
+        }
+      }
+    });
+
+    insertMany(videoIds);
+
+    await logger.logBatchDelete(videoIds, this.getVideoCategory(videoIds[0]));
+
+    return deletedCount;
+  }
+
+  async restoreVideo(videoId) {
+    const stmt = this.db.prepare('DELETE FROM deleted_videos WHERE video_id = ?');
+    const result = stmt.run(videoId);
+
+    if (result.changes === 0) {
+      throw new Error('视频未被删除');
+    }
+
+    await logger.logRestore(videoId);
+
+    return true;
+  }
+
+  getDeletedVideoIds() {
+    const stmt = this.db.prepare('SELECT video_id FROM deleted_videos');
+    const rows = stmt.all();
+    return new Set(rows.map(r => r.video_id));
+  }
+
+  getVideos(category, options = {}) {
+    const { search = '', sortBy = 'createTime', sortOrder = 'desc' } = options;
+    const deletedIds = this.getDeletedVideoIds();
+
+    let videoIds = this.categories[category] || [];
+    videoIds = videoIds.filter(id => !deletedIds.has(id));
+
     let videos = videoIds.map(id => {
       const video = this.videos[id];
       if (!video) return null;
 
       const author = this.authors[video.authorId] || {};
-      const deletedInfo = this.deletedVideos[id];
       const desc = this.texts[id] || video.desc || '';
 
       return {
@@ -278,13 +413,12 @@ const videosPath = path.join(sourceDataPath, 'db_videos.js');
         desc,
         authorName: author.nicknames ? author.nicknames[0] : '未知',
         authorNames: author.nicknames || [],
-        status: deletedInfo ? deletedInfo.status : 'normal',
-        deletedAt: deletedInfo ? deletedInfo.deletedAt : null,
+        status: 'normal',
+        deletedAt: null,
         category
       };
     }).filter(v => v !== null);
 
-    // 搜索过滤
     if (search) {
       const searchLower = search.toLowerCase();
       videos = videos.filter(v => {
@@ -294,7 +428,6 @@ const videosPath = path.join(sourceDataPath, 'db_videos.js');
       });
     }
 
-    // 排序
     videos.sort((a, b) => {
       let valA, valB;
 
@@ -324,17 +457,13 @@ const videosPath = path.join(sourceDataPath, 'db_videos.js');
     return videos;
   }
 
-  /**
-   * 获取单个视频详情
-   */
   getVideo(videoId) {
     const video = this.videos[videoId];
     if (!video) return null;
 
     const author = this.authors[video.authorId] || {};
-    const deletedInfo = this.deletedVideos[videoId];
+    const deletedIds = this.getDeletedVideoIds();
 
-    // 确定分类
     let category = null;
     if (this.categories.likes.includes(videoId)) category = 'likes';
     else if (this.categories.bookmarked.includes(videoId)) category = 'bookmarked';
@@ -345,94 +474,52 @@ const videosPath = path.join(sourceDataPath, 'db_videos.js');
       ...video,
       authorName: author.nicknames ? author.nicknames[0] : '未知',
       authorNames: author.nicknames || [],
-      status: deletedInfo ? deletedInfo.status : 'normal',
-      deletedAt: deletedInfo ? deletedInfo.deletedAt : null,
+      status: deletedIds.has(videoId) ? 'deleted' : 'normal',
+      deletedAt: null,
       category
     };
   }
 
-  /**
-   * 逻辑删除视频
-   */
-  async deleteVideo(videoId) {
-    const video = this.videos[videoId];
-    if (!video) {
-      throw new Error('视频不存在');
-    }
-
-    // 标记为已删除
-    this.deletedVideos[videoId] = {
-      status: 'deleted',
-      deletedAt: new Date().toISOString(),
-      videoId,
-      category: this.getVideoCategory(videoId)
-    };
-
-    await this.saveServerData();
-    return true;
-  }
-
-  /**
-   * 批量逻辑删除
-   */
-  async batchDeleteVideos(videoIds) {
-    for (const videoId of videoIds) {
-      await this.deleteVideo(videoId);
-    }
-    return videoIds.length;
-  }
-
-  /**
-   * 恢复视频
-   */
-  async restoreVideo(videoId) {
-    if (!this.deletedVideos[videoId]) {
-      throw new Error('视频未被删除');
-    }
-
-    delete this.deletedVideos[videoId];
-    await this.saveServerData();
-    return true;
-  }
-
-  /**
-   * 获取回收站列表
-   */
   getTrashVideos() {
+    const stmt = this.db.prepare('SELECT * FROM deleted_videos ORDER BY deleted_at DESC');
+    const deletedRows = stmt.all();
     const videos = [];
 
-    for (const videoId in this.deletedVideos) {
-      const deletedInfo = this.deletedVideos[videoId];
-      const video = this.videos[videoId];
+    for (const row of deletedRows) {
+      let videoInfo = null;
+      
+      if (row.video_data) {
+        try {
+          videoInfo = JSON.parse(row.video_data);
+        } catch (e) {}
+      }
+      
+      if (!videoInfo) {
+        const video = this.videos[row.video_id];
+        if (video) {
+          const author = this.authors[video.authorId] || {};
+          videoInfo = {
+            ...video,
+            desc: this.texts[row.video_id] || video.desc || '',
+            authorName: author.nicknames?.[0] || '未知'
+          };
+        }
+      }
 
-      if (!video) continue;
-
-      const author = this.authors[video.authorId] || {};
-
-      videos.push({
-        id: videoId,
-        ...video,
-        authorName: author.nicknames ? author.nicknames[0] : '未知',
-        status: deletedInfo.status,
-        deletedAt: deletedInfo.deletedAt,
-        trashedAt: deletedInfo.trashedAt,
-        category: deletedInfo.category
-      });
+      if (videoInfo) {
+        videos.push({
+          id: row.video_id,
+          ...videoInfo,
+          status: row.status,
+          deletedAt: row.deleted_at,
+          category: row.category
+        });
+      }
     }
-
-    // 按删除时间排序
-    videos.sort((a, b) => {
-      const timeA = new Date(a.deletedAt).getTime();
-      const timeB = new Date(b.deletedAt).getTime();
-      return timeB - timeA;
-    });
 
     return videos;
   }
 
-  /**
-   * 获取视频所属分类
-   */
   getVideoCategory(videoId) {
     if (this.categories.likes.includes(videoId)) return 'likes';
     if (this.categories.bookmarked.includes(videoId)) return 'bookmarked';
@@ -441,6 +528,7 @@ const videosPath = path.join(sourceDataPath, 'db_videos.js');
   }
 
   getFollowingAuthors() {
+    const deletedIds = this.getDeletedVideoIds();
     const authorItems = this.following?.authorItems || {};
     const authors = [];
 
@@ -450,7 +538,7 @@ const videosPath = path.join(sourceDataPath, 'db_videos.js');
 
       if (!author) continue;
 
-      const videoIds = authorData?.inFolder || [];
+      const videoIds = (authorData?.inFolder || []).filter(id => !deletedIds.has(id));
       authors.push({
         id: authorId,
         nickname: author.nicknames?.[0] || '未知',
@@ -471,51 +559,65 @@ const videosPath = path.join(sourceDataPath, 'db_videos.js');
 
     if (!authorData) return [];
 
-    const videoIds = authorData.inFolder || [];
+    const deletedIds = this.getDeletedVideoIds();
+    const videoIds = (authorData.inFolder || []).filter(id => !deletedIds.has(id));
     const author = this.authors[authorId] || {};
 
     const videos = videoIds.map(id => {
       const video = this.videos[id];
       if (!video) return null;
 
-      const deletedInfo = this.deletedVideos[id];
-      const desc = this.texts[id] || video.desc || '';
-
       return {
         id,
         ...video,
-        desc,
+        desc: this.texts[id] || video.desc || '',
         authorName: author.nicknames?.[0] || '未知',
         authorNames: author.nicknames || [],
-        status: deletedInfo ? deletedInfo.status : 'normal',
-        deletedAt: deletedInfo ? deletedInfo.deletedAt : null,
+        status: 'normal',
+        deletedAt: null,
         category: 'following'
       };
-    }).filter(v => v !== null && !this.deletedVideos[v.id]);
+    }).filter(v => v !== null);
 
     videos.sort((a, b) => (b.createTime || 0) - (a.createTime || 0));
     return videos;
   }
 
   getStats() {
-    const totalVideos = Object.keys(this.videos).length;
-    const totalAuthors = Object.keys(this.authors).length;
-    const deletedCount = Object.keys(this.deletedVideos).length;
+    const deletedIds = this.getDeletedVideoIds();
 
     return {
-      totalVideos,
-      totalAuthors,
+      totalVideos: Object.keys(this.videos).length,
+      totalAuthors: Object.keys(this.authors).length,
       categories: {
-        following: this.categories.following.length,
-        bookmarked: this.categories.bookmarked.length,
-        likes: this.categories.likes.length
+        following: this.categories.following.filter(id => !deletedIds.has(id)).length,
+        bookmarked: this.categories.bookmarked.filter(id => !deletedIds.has(id)).length,
+        likes: this.categories.likes.filter(id => !deletedIds.has(id)).length
       },
-      deletedCount
+      deletedCount: deletedIds.size
     };
+  }
+
+  getSyncLogs(limit = 10) {
+    const stmt = this.db.prepare('SELECT * FROM sync_logs ORDER BY id DESC LIMIT ?');
+    return stmt.all(limit);
+  }
+
+  getLogContent(logFile) {
+    const logPath = path.join(config.paths.logs, 'sync', logFile);
+    if (fs.existsSync(logPath)) {
+      return fs.readFileSync(logPath, 'utf-8');
+    }
+    return null;
+  }
+
+  close() {
+    if (this.db) {
+      this.db.close();
+    }
   }
 }
 
-// 单例
 const dataService = new DataService();
 
 module.exports = dataService;

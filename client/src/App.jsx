@@ -13,9 +13,11 @@ function App() {
   const [selectedIds, setSelectedIds] = useState(new Set());
   const [searchTerm, setSearchTerm] = useState('');
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [storageStats, setStorageStats] = useState(null);
   const [deletedCount, setDeletedCount] = useState(0);
   const [modal, setModal] = useState({ show: false, type: '', data: null });
+  const [followingRefreshKey, setFollowingRefreshKey] = useState(0);
 
   const tabs = [
     { key: 'following', label: '关注' },
@@ -69,6 +71,38 @@ function App() {
     }
   }, [activeTab, searchTerm]);
 
+  const handleRefresh = () => {
+    setModal({ show: true, type: 'refresh', data: null });
+  };
+
+  const confirmRefresh = async () => {
+    setRefreshing(true);
+    try {
+      const res = await fetch('/api/sync/refresh', { method: 'POST' });
+      const data = await res.json();
+      
+      if (data.success) {
+        fetchVideos(activeTab);
+        fetchTrashVideos();
+        fetchStorageStats();
+        setFollowingRefreshKey(k => k + 1);
+        setModal({ 
+          show: true, 
+          type: 'refreshSuccess', 
+          data: { 
+            stats: data.stats,
+            logFile: data.logFile 
+          } 
+        });
+      } else {
+        alert('刷新失败: ' + data.error);
+      }
+    } catch (e) {
+      alert('刷新失败: ' + e.message);
+    }
+    setRefreshing(false);
+  };
+
   const handleDelete = (videoId) => {
     const video = videos.find(v => v.id === videoId);
     setModal({
@@ -95,7 +129,9 @@ function App() {
         });
       }
       setSelectedIds(new Set());
-      if (activeTab !== 'following') {
+      if (activeTab === 'following') {
+        setFollowingRefreshKey(k => k + 1);
+      } else {
         fetchVideos(activeTab);
       }
       fetchTrashVideos();
@@ -110,6 +146,7 @@ function App() {
       await fetch(`/api/trash/${videoId}/restore`, { method: 'POST' });
       fetchTrashVideos();
       fetchStorageStats();
+      setFollowingRefreshKey(k => k + 1);
     } catch (e) {
       console.error('恢复失败:', e);
     }
@@ -172,9 +209,69 @@ function App() {
     }
   };
 
+  const renderModal = () => {
+    if (!modal.show) return null;
+
+    switch (modal.type) {
+      case 'delete':
+        return (
+          <Modal
+            type="delete"
+            data={modal.data}
+            onConfirm={() => confirmDelete(modal.data.videoIds)}
+            onCancel={() => setModal({ show: false, type: '', data: null })}
+          />
+        );
+      case 'permanentDelete':
+        return (
+          <Modal
+            type="permanentDelete"
+            data={modal.data}
+            onConfirm={() => confirmPermanentDelete(modal.data.videoIds)}
+            onCancel={() => setModal({ show: false, type: '', data: null })}
+          />
+        );
+      case 'emptyTrash':
+        return (
+          <Modal
+            type="emptyTrash"
+            data={modal.data}
+            onConfirm={confirmEmptyTrash}
+            onCancel={() => setModal({ show: false, type: '', data: null })}
+          />
+        );
+      case 'refresh':
+        return (
+          <Modal
+            type="refresh"
+            onConfirm={confirmRefresh}
+            onCancel={() => setModal({ show: false, type: '', data: null })}
+          />
+        );
+      case 'refreshSuccess':
+        return (
+          <Modal
+            type="refreshSuccess"
+            data={modal.data}
+            onConfirm={() => setModal({ show: false, type: '', data: null })}
+            onCancel={() => setModal({ show: false, type: '', data: null })}
+          />
+        );
+      default:
+        return null;
+    }
+  };
+
   return (
     <>
-      <Header tabs={tabs} activeTab={activeTab} onTabChange={setActiveTab} storageStats={storageStats} />
+      <Header 
+        tabs={tabs} 
+        activeTab={activeTab} 
+        onTabChange={setActiveTab} 
+        storageStats={storageStats}
+        onRefresh={handleRefresh}
+        refreshing={refreshing}
+      />
       <main>
         {activeTab === 'trash' ? (
           <TrashView
@@ -186,6 +283,7 @@ function App() {
           />
         ) : activeTab === 'following' ? (
           <FollowingView
+            key={followingRefreshKey}
             onDelete={(videoId) => setModal({ show: true, type: 'delete', data: { videoIds: [videoId], count: 1 } })}
             onBatchDelete={(videoIds) => setModal({ show: true, type: 'delete', data: { videoIds, count: videoIds.length } })}
           />
@@ -204,18 +302,7 @@ function App() {
           />
         )}
       </main>
-      {modal.show && (
-        <Modal
-          type={modal.type}
-          data={modal.data}
-          onConfirm={() => {
-            if (modal.type === 'delete') confirmDelete(modal.data.videoIds);
-            else if (modal.type === 'permanentDelete') confirmPermanentDelete(modal.data.videoIds);
-            else if (modal.type === 'emptyTrash') confirmEmptyTrash();
-          }}
-          onCancel={() => setModal({ show: false, type: '', data: null })}
-        />
-      )}
+      {renderModal()}
     </>
   );
 }

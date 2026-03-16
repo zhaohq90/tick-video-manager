@@ -23,6 +23,7 @@
 # 服务运行时数据
 .server-data/
 .trash/
+logs/
 
 # Node.js
 node_modules/

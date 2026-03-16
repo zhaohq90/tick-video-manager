@@ -3,10 +3,6 @@ const router = express.Router();
 const dataService = require('../services/dataService');
 const storage = require('../utils/storage');
 
-/**
- * GET /api/sync/status
- * 获取同步状态
- */
 router.get('/status', async (req, res) => {
   try {
     const stats = dataService.getStats();
@@ -19,28 +15,42 @@ router.get('/status', async (req, res) => {
   }
 });
 
-/**
- * POST /api/sync
- * 手动同步源数据
- */
-router.post('/', async (req, res) => {
+router.post('/refresh', async (req, res) => {
   try {
-    await dataService.syncFromSource();
-    const stats = dataService.getStats();
+    const result = await dataService.refreshData();
     res.json({
       success: true,
-      message: '数据同步成功',
-      ...stats
+      message: '数据刷新成功',
+      logFile: result.logFile,
+      stats: result.stats
     });
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
 });
 
-/**
- * GET /api/storage/stats
- * 获取存储统计
- */
+router.get('/logs', async (req, res) => {
+  try {
+    const logs = dataService.getSyncLogs(20);
+    res.json({ logs });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.get('/logs/:filename', async (req, res) => {
+  try {
+    const content = dataService.getLogContent(req.params.filename);
+    if (content) {
+      res.type('text/plain').send(content);
+    } else {
+      res.status(404).json({ error: '日志文件不存在' });
+    }
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
 router.get('/storage', async (req, res) => {
   try {
     const config = require('../config');

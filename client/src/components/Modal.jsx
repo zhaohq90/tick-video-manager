@@ -41,20 +41,60 @@ function Modal({ type, data, onConfirm, onCancel }) {
       );
     }
 
+    if (type === 'refresh') {
+      return (
+        <>
+          <h3 className="modal-title">刷新数据</h3>
+          <p className="modal-message">将从源数据重新读取并构建服务数据。</p>
+          <p className="modal-message" style={{ color: 'var(--text-muted)', fontSize: '13px' }}>
+            已删除的视频将被跳过，不会重新出现。
+          </p>
+          <p className="modal-warning">确定要执行刷新吗？</p>
+        </>
+      );
+    }
+
+    if (type === 'refreshSuccess') {
+      return (
+        <>
+          <h3 className="modal-title">✅ 刷新完成</h3>
+          <p className="modal-message">
+            写入: <span className="modal-highlight">{data.stats.totalWritten}</span> 条
+          </p>
+          <p className="modal-message">
+            跳过(已删除): <span className="modal-highlight">{data.stats.totalSkipped}</span> 条
+          </p>
+          <p className="modal-message" style={{ color: 'var(--text-muted)', fontSize: '13px', marginTop: '10px' }}>
+            日志文件: {data.logFile}
+          </p>
+        </>
+      );
+    }
+
     return null;
   };
 
+  const getConfirmText = () => {
+    switch (type) {
+      case 'emptyTrash': return '确定清理';
+      case 'refresh': return '确定刷新';
+      case 'refreshSuccess': return '确定';
+      default: return '确定删除';
+    }
+  };
+
   const isDanger = type === 'permanentDelete';
-  const confirmText = type === 'emptyTrash' ? '确定清理' : '确定删除';
 
   return (
     <div className="modal-overlay" onClick={onCancel}>
       <div className="modal-content" onClick={e => e.stopPropagation()}>
         {renderContent()}
         <div className="modal-buttons">
-          <button className="cancel-btn" onClick={onCancel}>取消</button>
+          {type !== 'refreshSuccess' && (
+            <button className="cancel-btn" onClick={onCancel}>取消</button>
+          )}
           <button className={`confirm-btn ${isDanger ? 'danger' : ''}`} onClick={onConfirm}>
-            {confirmText}
+            {getConfirmText()}
           </button>
         </div>
       </div>
