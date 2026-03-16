@@ -1,0 +1,3 @@
+本文件夹中的db文件包含了"本地库"所展示的信息。
+
+详细原理见 https://douzhencang.com/about_db

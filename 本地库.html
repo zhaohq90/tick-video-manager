@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="zh">
+	<head>
+		<meta charset="UTF-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+		<title>本地库-抖珍藏</title>
+		<link
+			rel="icon"
+			href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAMAAABg3Am1AAAAAXNSR0IArs4c6QAAAGlQTFRFAAAAAAAAOjo6MjIyIyMjGhoaAAAAAgIC/fHx5O/v/NbYw+3tmezsfvHx/rC23LW7Tu/vdcrL/YuXA/LxqaWqCuDg/GN5uHeC/kBkBKSk4TpZZ2dr/htTvSZEAFdXhRYqADs6ShIcAAAAYpLGYAAAAAh0Uk5TABU1Qp/Y5PL7nUxdAAACvUlEQVR42p2WjZKiMBCE71w8809MIAQIor7/Q14PkIviXu26XSU1kPmYaYcov36q31/qMfujOp6+1LH6yDev7t9UtZY53r+tI+VX9zdUof/TO8DpY1/g0vf9ZYt76KXE3kHvvc9A63376iLfeRMB/XWNCcjXr5nYACy2i5AvIbuGFqFaLvd7wBdxxtgWWoSSghfg2rZWLdKKgBwzIbimsJnnWwGIuI4BigbZLqwSiMVywEKMcwEWzbiWEgEhrRIMMiuRYpwKsLg+18NQ17UQwhhTkwTnyDXLEYu5QnF9vbbZtC2mGQFMwsEeaMfbkieR4zeAE6HoONxeABUC97p+FG4uqD80WTwUIEYA7lECplNyLkSYHl4AYwAYJGWJBQiIzKcAYyug9KbzWSuRnNS6maH/ArrppJRN13S1BGCUt90070xf+75xjnFOFczSPDwYJkUUyqs86AJAc4rII+CfBwIck76GhecKPdQYwzLArUZ8Hq3lAoDbLBdgefhJigA003WgZSdpaPIcMYU9sEk7AoJzAYAITNLcm0QWdi21kgtMlrvsgQOIYgFC6aiYbjkzNCK3efCQTEKqdWrTZ4BzAAIAYwT2WNO4ZKRmAgXSbQ9cvNZoW8kguA5JoFRKCS1ZKmCa+x7ovbcYg1URgFg3pzD0lXIDTreXZ4C2zpmAOjKuGT4ajNbaei5ilN6PBdjyfecY9w5dENDabd/hxETtbZgegQuAfkIDbYihG/OPBue8XrpT6DcOtwLQszc79HCmEc2RhMy8G1CZFgpAmqMT3Hd0o9tAChijSzE5IuSYZ1eAIaaxT3Q9q+9SxPlYGxNint3Dz/0036fy3EO3IS6dzxhIXjg+/6HMExUoxIT8tXouUP06nO5PyPx8upF5R58O7/8pgngzH8Tpe+kn5K86VMc/X+pYHd56O/nxa89fScTAD4SWHYYAAAAASUVORK5CYII="
+		/>
+		<style>
+			body {
+				background-color: #333;
+				color: var(--white-text);
+			}
+			:root {
+				--white-text: #ddd;
+			}
+		</style>
+	</head>
+	<body>
+		<div id="archive">
+			<div class="fallback" style="visibility: hidden">
+				<p>如果你看到本页, 说明有些故障。</p>
+				<p>故障可能原因1: 高频写入文件夹时不稳定。<br />请确保你没有将文件夹放置于:</p>
+				<ul>
+					<li>优盘</li>
+					<li>云盘的即时同步文件夹内</li>
+					<li>
+						苹果电脑的"桌面"和"文稿" (因为这两个文件夹可能开启了同步到iCloud,
+						详情百度"苹果电脑开启桌面和文稿同步到iCloud云盘")
+					</li>
+					<li>OneDrive可能是OK的, 但还是小心为妙</li>
+				</ul>
+
+				<br />
+				<p>
+					故障可能原因2: 某项浏览器设定或某些其他插件干扰了本页的显示。
+					你可以把"本地库.html"拖入不同浏览器试试, 哪个行就用哪个。谷歌, 微软, Safari, 火狐,
+					五花八门的其他各种浏览器, 都可以的。
+				</p>
+				<br />
+				<p>故障可能原因3: 缺失关键文件"app.js"</p>
+				<ul>
+					<li>
+						如果是这种, 你的所有mp4仍在正常下载, 但在"本地库"残废的情况下, mp4都是数字命名,
+						收藏价值不大
+					</li>
+					<li>
+						这种情况多见于2024年4月的微软病毒库问题, 可参考
+						<a
+							target="_blank"
+							style="color: lightskyblue"
+							href="https://douzhencang.com/about_virus_alert"
+							>https://douzhencang.com/about_virus_alert</a
+						>
+						进行修复。
+					</li>
+				</ul>
+				<br />
+				<p>
+					不管怎样, 只要你使用抖珍藏已经不止一天了, 你都可以把本地库还原到之前某天。打开你的文件夹 >
+					data > .appdata > 备份, 按说明操作。(注: 在mac上, .appdata可能是隐藏的,
+					百度"如何在Finder显示隐藏文件")
+				</p>
+			</div>
+		</div>
+	</body>
+	<script>
+		setTimeout(() => {
+			document.querySelector('.fallback').style.visibility = 'visible';
+		}, 1e3);
+	</script>
+
+	<script src="data/.appdata/app.js"></script>
+</html>
