@@ -1,31 +1,9 @@
 import React, { useState, useEffect } from 'react';
-import styled from 'styled-components';
 import Header from './components/Header';
 import VideoList from './components/VideoList';
 import TrashView from './components/TrashView';
 import Modal from './components/Modal';
-import theme from './styles/theme';
-
-const Container = styled.div`
-  min-height: 100vh;
-  display: flex;
-  flex-direction: column;
-`;
-
-const Main = styled.main`
-  flex: 1;
-  padding: 20px;
-`;
-
-const StatsBar = styled.div`
-  display: flex;
-  gap: 20px;
-  padding: 10px 20px;
-  background: ${theme.colors.cardBg};
-  border-bottom: 1px solid ${theme.colors.border};
-  font-size: 14px;
-  color: ${theme.colors.textMuted};
-`;
+import './styles.css';
 
 function App() {
   const [activeTab, setActiveTab] = useState('bookmarked');
@@ -36,7 +14,6 @@ function App() {
   const [loading, setLoading] = useState(true);
   const [storageStats, setStorageStats] = useState(null);
   const [deletedCount, setDeletedCount] = useState(0);
-
   const [modal, setModal] = useState({ show: false, type: '', data: null });
 
   const tabs = [
@@ -91,29 +68,18 @@ function App() {
     }
   }, [activeTab, searchTerm]);
 
-  const handleDelete = async (videoId) => {
+  const handleDelete = (videoId) => {
     const video = videos.find(v => v.id === videoId);
     setModal({
       show: true,
       type: 'delete',
-      data: {
-        videoIds: [videoId],
-        count: 1,
-        title: video?.desc?.slice(0, 50) || '这个视频'
-      }
+      data: { videoIds: [videoId], count: 1, title: video?.desc?.slice(0, 50) || '这个视频' }
     });
   };
 
   const handleBatchDelete = () => {
     if (selectedIds.size === 0) return;
-    setModal({
-      show: true,
-      type: 'delete',
-      data: {
-        videoIds: [...selectedIds],
-        count: selectedIds.size
-      }
-    });
+    setModal({ show: true, type: 'delete', data: { videoIds: [...selectedIds], count: selectedIds.size } });
   };
 
   const confirmDelete = async (videoIds) => {
@@ -147,28 +113,13 @@ function App() {
   };
 
   const handlePermanentDelete = (videoId) => {
-    const video = trashVideos.find(v => v.id === videoId);
-    setModal({
-      show: true,
-      type: 'permanentDelete',
-      data: {
-        videoIds: [videoId],
-        count: 1
-      }
-    });
+    setModal({ show: true, type: 'permanentDelete', data: { videoIds: [videoId], count: 1 } });
   };
 
   const handleEmptyTrash = () => {
     const toMove = trashVideos.filter(v => v.status === 'deleted');
     if (toMove.length === 0) return;
-
-    setModal({
-      show: true,
-      type: 'emptyTrash',
-      data: {
-        count: toMove.length
-      }
-    });
+    setModal({ show: true, type: 'emptyTrash', data: { count: toMove.length } });
   };
 
   const confirmEmptyTrash = async () => {
@@ -219,25 +170,19 @@ function App() {
   };
 
   return (
-    <Container>
-      <Header
-        tabs={tabs}
-        activeTab={activeTab}
-        onTabChange={setActiveTab}
-        storageStats={storageStats}
-      />
-
-      <StatsBar>
-        {activeTab !== 'trash' && (
+    <>
+      <Header tabs={tabs} activeTab={activeTab} onTabChange={setActiveTab} storageStats={storageStats} />
+      <div className="stats-bar">
+        {activeTab !== 'trash' ? (
           <>
             <span>共 {videos.length} 个视频</span>
             {selectedIds.size > 0 && <span>| 已选择 {selectedIds.size} 个</span>}
           </>
+        ) : (
+          <span>回收站共 {trashVideos.length} 个视频</span>
         )}
-        {activeTab === 'trash' && <span>回收站共 {trashVideos.length} 个视频</span>}
-      </StatsBar>
-
-      <Main>
+      </div>
+      <main>
         {activeTab === 'trash' ? (
           <TrashView
             videos={trashVideos}
@@ -260,25 +205,20 @@ function App() {
             loading={loading}
           />
         )}
-      </Main>
-
+      </main>
       {modal.show && (
         <Modal
           type={modal.type}
           data={modal.data}
           onConfirm={() => {
-            if (modal.type === 'delete') {
-              confirmDelete(modal.data.videoIds);
-            } else if (modal.type === 'permanentDelete') {
-              confirmPermanentDelete(modal.data.videoIds);
-            } else if (modal.type === 'emptyTrash') {
-              confirmEmptyTrash();
-            }
+            if (modal.type === 'delete') confirmDelete(modal.data.videoIds);
+            else if (modal.type === 'permanentDelete') confirmPermanentDelete(modal.data.videoIds);
+            else if (modal.type === 'emptyTrash') confirmEmptyTrash();
           }}
           onCancel={() => setModal({ show: false, type: '', data: null })}
         />
       )}
-    </Container>
+    </>
   );
 }
 
