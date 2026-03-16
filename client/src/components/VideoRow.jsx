@@ -1,6 +1,14 @@
 import React, { useState } from 'react';
 
-function VideoRow({ video, category, selected, onToggleSelect, onDelete }) {
+function VideoRow({ 
+  video, 
+  category, 
+  selected, 
+  onToggleSelect, 
+  onDelete, 
+  onPlay,
+  manageMode 
+}) {
   const [coverError, setCoverError] = useState(false);
 
   const formatDate = (timestamp) => {
@@ -27,22 +35,12 @@ function VideoRow({ video, category, selected, onToggleSelect, onDelete }) {
     }
   };
 
-  return (
-    <div className="video-row" onClick={(e) => {
-      if (e.target.type !== 'checkbox' && e.target.tagName !== 'BUTTON') {
-        onToggleSelect();
-      }
-    }}>
-      <input
-        type="checkbox"
-        checked={selected}
-        onChange={(e) => {
-          e.stopPropagation();
-          onToggleSelect();
-        }}
-        onClick={(e) => e.stopPropagation()}
-      />
+  const handleRowClick = () => {
+    onPlay(video);
+  };
 
+  return (
+    <div className="video-row" onClick={handleRowClick}>
       <div className="cover-container">
         {coverError ? (
           <div className="placeholder">无封面</div>
@@ -54,6 +52,11 @@ function VideoRow({ video, category, selected, onToggleSelect, onDelete }) {
             onError={() => setCoverError(true)}
           />
         )}
+        <div className="play-overlay">
+          <svg viewBox="0 0 24 24">
+            <path d="M8,5.14V19.14L19,12.14L8,5.14Z" />
+          </svg>
+        </div>
       </div>
 
       <div className="description" title={video.desc}>
@@ -66,12 +69,25 @@ function VideoRow({ video, category, selected, onToggleSelect, onDelete }) {
         <span className="date">{formatDate(video.createTime)}</span>
       </div>
 
-      <button className="delete-btn" onClick={(e) => {
-        e.stopPropagation();
-        onDelete();
-      }}>
-        删除
-      </button>
+      {manageMode && (
+        <div className="manage-controls" onClick={(e) => e.stopPropagation()}>
+          <input
+            type="checkbox"
+            checked={selected}
+            onChange={(e) => {
+              e.stopPropagation();
+              onToggleSelect();
+            }}
+            onClick={(e) => e.stopPropagation()}
+          />
+          <button className="delete-btn" onClick={(e) => {
+            e.stopPropagation();
+            onDelete();
+          }}>
+            删除
+          </button>
+        </div>
+      )}
     </div>
   );
 }

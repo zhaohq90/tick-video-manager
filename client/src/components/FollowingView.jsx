@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import VideoRow from './VideoRow';
+import VideoPlayer from './VideoPlayer';
 
 function FollowingView({ onDelete, onBatchDelete }) {
   const [authors, setAuthors] = useState([]);
@@ -7,6 +8,9 @@ function FollowingView({ onDelete, onBatchDelete }) {
   const [videos, setVideos] = useState([]);
   const [selectedIds, setSelectedIds] = useState(new Set());
   const [loading, setLoading] = useState(false);
+  const [manageMode, setManageMode] = useState(false);
+  const [playingVideo, setPlayingVideo] = useState(null);
+  const [currentIndex, setCurrentIndex] = useState(-1);
 
   useEffect(() => {
     fetchAuthors();
@@ -16,6 +20,11 @@ function FollowingView({ onDelete, onBatchDelete }) {
     if (selectedAuthorId) {
       fetchAuthorVideos(selectedAuthorId);
     }
+  }, [selectedAuthorId]);
+
+  useEffect(() => {
+    setManageMode(false);
+    setPlayingVideo(null);
   }, [selectedAuthorId]);
 
   const fetchAuthors = async () => {
@@ -69,10 +78,38 @@ function FollowingView({ onDelete, onBatchDelete }) {
     }
   };
 
+  const handlePlay = (video) => {
+    const index = videos.findIndex(v => v.id === video.id);
+    setCurrentIndex(index);
+    setPlayingVideo(video);
+  };
+
+  const handlePrev = () => {
+    if (currentIndex > 0) {
+      const newIndex = currentIndex - 1;
+      setCurrentIndex(newIndex);
+      setPlayingVideo(videos[newIndex]);
+    }
+  };
+
+  const handleNext = () => {
+    if (currentIndex < videos.length - 1) {
+      const newIndex = currentIndex + 1;
+      setCurrentIndex(newIndex);
+      setPlayingVideo(videos[newIndex]);
+    }
+  };
+
+  const handleClosePlayer = () => {
+    setPlayingVideo(null);
+  };
+
   return (
     <div className="following-view">
       <div className="author-list">
-        <div className="author-list-header">关注列表 ({authors.length})</div>
+        <div className="author-list-header">
+          <span>关注列表 ({authors.length})</span>
+        </div>
         <div className="author-list-content">
           {authors.map(author => (
             <div
@@ -80,12 +117,12 @@ function FollowingView({ onDelete, onBatchDelete }) {
               className={`author-item ${selectedAuthorId === author.id ? 'active' : ''}`}
               onClick={() => setSelectedAuthorId(author.id)}
             >
-<img
-                 className="author-avatar"
-                 src={`/data/关注/头像/small_${author.id}.jpg`}
-                 alt=""
-                 onError={(e) => { e.target.src = 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="%23555"/></svg>'; }}
-               />
+              <img
+                className="author-avatar"
+                src={`/data/关注/头像/small_${author.id}.jpg`}
+                alt=""
+                onError={(e) => { e.target.src = 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="%23555"/></svg>'; }}
+              />
               <span className="author-name">{author.nickname}</span>
               <span className="author-count">{author.videoCount || 0}</span>
             </div>
@@ -97,24 +134,36 @@ function FollowingView({ onDelete, onBatchDelete }) {
         {selectedAuthorId ? (
           <>
             <div className="toolbar">
-              <input
-                type="checkbox"
-                checked={videos.length > 0 && selectedIds.size === videos.length}
-                onChange={toggleSelectAll}
-              />
-              <span style={{ fontSize: '14px' }}>
-                {selectedIds.size === videos.length && videos.length > 0 ? '取消全选' : '全选'}
-              </span>
-              {selectedIds.size > 0 && (
-                <button className="danger" onClick={handleBatchDelete}>
-                  删除选中 ({selectedIds.size})
-                </button>
+              <button 
+                className={`manage-btn ${manageMode ? 'active' : ''}`}
+                onClick={() => setManageMode(!manageMode)}
+              >
+                {manageMode ? '完成管理' : '管理'}
+              </button>
+
+              {manageMode && (
+                <>
+                  <input
+                    type="checkbox"
+                    checked={videos.length > 0 && selectedIds.size === videos.length}
+                    onChange={toggleSelectAll}
+                  />
+                  <span style={{ fontSize: '14px' }}>
+                    {selectedIds.size === videos.length && videos.length > 0 ? '取消全选' : '全选'}
+                  </span>
+                  {selectedIds.size > 0 && (
+                    <button className="danger" onClick={handleBatchDelete}>
+                      删除选中 ({selectedIds.size})
+                    </button>
+                  )}
+                  {selectedIds.size > 0 && (
+                    <button className="primary" onClick={() => setSelectedIds(new Set())}>
+                      取消选择
+                    </button>
+                  )}
+                </>
               )}
-              {selectedIds.size > 0 && (
-                <button className="primary" onClick={() => setSelectedIds(new Set())}>
-                  取消选择
-                </button>
-              )}
+
               <span style={{ marginLeft: 'auto', fontSize: '14px', color: 'var(--text-muted)' }}>
                 共 {videos.length} 个视频
               </span>
@@ -134,6 +183,8 @@ function FollowingView({ onDelete, onBatchDelete }) {
                     selected={selectedIds.has(video.id)}
                     onToggleSelect={() => toggleSelect(video.id)}
                     onDelete={() => onDelete(video.id)}
+                    onPlay={handlePlay}
+                    manageMode={manageMode}
                   />
                 ))}
               </div>
@@ -143,6 +194,19 @@ function FollowingView({ onDelete, onBatchDelete }) {
           <div className="empty-state">请从左侧选择一位作者</div>
         )}
       </div>
+
+      {playingVideo && (
+        <VideoPlayer
+          video={playingVideo}
+          videos={videos}
+          currentIndex={currentIndex}
+          onClose={handleClosePlayer}
+          onPrev={handlePrev}
+          onNext={handleNext}
+          category="following"
+          authorId={selectedAuthorId}
+        />
+      )}
     </div>
   );
 }
