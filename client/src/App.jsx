@@ -283,7 +283,7 @@ function App() {
           />
         ) : activeTab === 'following' ? (
           <FollowingView
-            key={followingRefreshKey}
+            refreshKey={followingRefreshKey}
             onDelete={(videoId) => setModal({ show: true, type: 'delete', data: { videoIds: [videoId], count: 1 } })}
             onBatchDelete={(videoIds) => setModal({ show: true, type: 'delete', data: { videoIds, count: videoIds.length } })}
           />

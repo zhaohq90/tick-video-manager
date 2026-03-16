@@ -5,6 +5,16 @@ function formatDate(dateStr) {
   return new Date(dateStr).toLocaleString('zh-CN');
 }
 
+function getCoverPath(video) {
+  if (video.category === 'following') {
+    return `/data/关注/${video.authorId}/封面/${video.id}.jpg`;
+  } else if (video.category === 'bookmarked') {
+    return `/data/收藏/封面/${video.id}.jpg`;
+  } else {
+    return `/data/点赞/封面/${video.id}.jpg`;
+  }
+}
+
 function TrashView({ videos, onRestore, onPermanentDelete, onEmptyTrash, loading }) {
   const toMove = videos.filter(v => v.status === 'deleted');
 
@@ -31,7 +41,7 @@ function TrashView({ videos, onRestore, onPermanentDelete, onEmptyTrash, loading
             <div key={video.id} className="trash-row">
               <img
                 className="cover"
-                src={`data/收藏/封面/${video.id}.jpg`}
+                src={getCoverPath(video)}
                 alt=""
                 onError={(e) => { e.target.style.display = 'none'; }}
               />

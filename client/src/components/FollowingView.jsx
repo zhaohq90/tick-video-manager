@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import VideoRow from './VideoRow';
 import VideoPlayer from './VideoPlayer';
 
-function FollowingView({ onDelete, onBatchDelete }) {
+function FollowingView({ onDelete, onBatchDelete, refreshKey }) {
   const [authors, setAuthors] = useState([]);
   const [selectedAuthorId, setSelectedAuthorId] = useState(null);
   const [videos, setVideos] = useState([]);
@@ -15,6 +15,14 @@ function FollowingView({ onDelete, onBatchDelete }) {
   useEffect(() => {
     fetchAuthors();
   }, []);
+
+  useEffect(() => {
+    if (refreshKey > 0 && selectedAuthorId) {
+      fetchAuthorVideos(selectedAuthorId);
+      const res = fetch('/api/following/authors');
+      res.then(r => r.json()).then(data => setAuthors(data.authors || []));
+    }
+  }, [refreshKey]);
 
   useEffect(() => {
     if (selectedAuthorId) {
