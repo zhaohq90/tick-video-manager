@@ -16,15 +16,14 @@ class DataService {
     this.bookmarked = { downloaded: new Set() };
     this.following = {};
     this.facts = {};
+    this.texts = {};
 
-    // 分类数据
     this.categories = {
-      following: [],    // 关注的视频 ID 列表
-      bookmarked: [],   // 收藏的视频 ID 列表
-      likes: []         // 点赞的视频 ID 列表
+      following: [],
+      bookmarked: [],
+      likes: []
     };
 
-    // 已删除记录
     this.deletedVideos = {};
   }
 
@@ -108,41 +107,42 @@ class DataService {
     // 读取并解析源数据文件
     try {
       // 解析视频数据
-      const videosPath = path.join(sourceDataPath, 'db_videos.js');
+const videosPath = path.join(sourceDataPath, 'db_videos.js');
       if (await fs.pathExists(videosPath)) {
         const content = await fs.readFile(videosPath, 'utf-8');
-        this.videos = parser.parseVideosFile(content);
+        this.videos = await parser.parseVideosFile(content);
       }
 
-      // 解析作者数据
       const authorsPath = path.join(sourceDataPath, 'db_authors.js');
       if (await fs.pathExists(authorsPath)) {
         const content = await fs.readFile(authorsPath, 'utf-8');
-        this.authors = parser.parseAuthorsFile(content);
+        this.authors = await parser.parseAuthorsFile(content);
       }
 
-      // 解析点赞数据
       const likesPath = path.join(sourceDataPath, 'db_likes.js');
       if (await fs.pathExists(likesPath)) {
         const content = await fs.readFile(likesPath, 'utf-8');
-        this.likes = parser.parseLikesFile(content);
+        this.likes = await parser.parseLikesFile(content);
       }
 
-      // 解析收藏数据
       const bookmarkedPath = path.join(sourceDataPath, 'db_bookmarked.js');
       if (await fs.pathExists(bookmarkedPath)) {
         const content = await fs.readFile(bookmarkedPath, 'utf-8');
-        this.bookmarked = parser.parseBookmarkedFile(content);
+        this.bookmarked = await parser.parseBookmarkedFile(content);
       }
 
-      // 解析关注数据
       const followingPath = path.join(sourceDataPath, 'db_following.js');
       if (await fs.pathExists(followingPath)) {
         const content = await fs.readFile(followingPath, 'utf-8');
-        this.following = parser.parseFollowingFile(content);
+        this.following = await parser.parseFollowingFile(content);
       }
 
-      // 解析 facts
+      const textsPath = path.join(sourceDataPath, 'db_texts.js');
+      if (await fs.pathExists(textsPath)) {
+        const content = await fs.readFile(textsPath, 'utf-8');
+        this.texts = await parser.parseTextsFile(content);
+      }
+
       const factsPath = path.join(sourceDataPath, 'facts.json');
       if (await fs.pathExists(factsPath)) {
         const content = await fs.readFile(factsPath, 'utf-8');
@@ -283,10 +283,12 @@ class DataService {
 
       const author = this.authors[video.authorId] || {};
       const deletedInfo = this.deletedVideos[id];
+      const desc = this.texts[id] || video.desc || '';
 
       return {
         id,
         ...video,
+        desc,
         authorName: author.nicknames ? author.nicknames[0] : '未知',
         authorNames: author.nicknames || [],
         status: deletedInfo ? deletedInfo.status : 'normal',
