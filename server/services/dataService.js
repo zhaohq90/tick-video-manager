@@ -33,11 +33,14 @@ class DataService {
     await fs.ensureDir(config.paths.serverData);
     await fs.ensureDir(config.paths.logs);
     await fs.ensureDir(path.join(config.paths.logs, 'sync'));
-    await fs.ensureDir(path.join(config.paths.trash, '.metadata'));
+    await fs.ensureDir(config.paths.backup);
+    if (config.paths.trash) {
+      await fs.ensureDir(path.join(config.paths.trash, '.metadata'));
+    }
   }
 
   async initDatabase() {
-    const dbPath = path.join(config.paths.serverData, 'data.db');
+    const dbPath = config.paths.database;
     this.db = new Database(dbPath);
     this.db.pragma('journal_mode = WAL');
 
@@ -58,6 +61,14 @@ class DataService {
         total_read INTEGER DEFAULT 0,
         total_written INTEGER DEFAULT 0,
         total_skipped INTEGER DEFAULT 0
+      );
+
+      CREATE TABLE IF NOT EXISTS backups (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        filename TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        size INTEGER DEFAULT 0,
+        description TEXT
       );
     `);
   }
@@ -609,6 +620,70 @@ class DataService {
       return fs.readFileSync(logPath, 'utf-8');
     }
     return null;
+  }
+
+  async createBackup(description = '') {
+    const timestamp = new Date();
+    const pad = n => String(n).padStart(2, '0');
+    const filename = `backup_${timestamp.getFullYear()}${pad(timestamp.getMonth() + 1)}${pad(timestamp.getDate())}_${pad(timestamp.getHours())}${pad(timestamp.getMinutes())}${pad(timestamp.getSeconds())}.db`;
+    
+    const backupPath = path.join(config.paths.backup, filename);
+    
+    await this.db.backup(backupPath);
+    
+    const stats = await fs.stat(backupPath);
+    
+    const stmt = this.db.prepare(`
+      INSERT INTO backups (filename, created_at, size, description)
+      VALUES (?, ?, ?, ?)
+    `);
+    stmt.run(filename, timestamp.toISOString(), stats.size, description);
+    
+    return {
+      filename,
+      path: backupPath,
+      size: stats.size,
+      createdAt: timestamp.toISOString()
+    };
+  }
+
+  getBackups() {
+    const stmt = this.db.prepare('SELECT * FROM backups ORDER BY id DESC');
+    return stmt.all();
+  }
+
+  async restoreBackup(filename) {
+    const backupPath = path.join(config.paths.backup, filename);
+    
+    if (!await fs.pathExists(backupPath)) {
+      throw new Error('备份文件不存在');
+    }
+    
+    const currentDbPath = config.paths.database;
+    
+    this.db.close();
+    
+    await fs.copy(backupPath, currentDbPath, { overwrite: true });
+    
+    this.db = new Database(currentDbPath);
+    this.db.pragma('journal_mode = WAL');
+    
+    await this.loadData();
+    
+    return true;
+  }
+
+  async deleteBackup(filename) {
+    const backupPath = path.join(config.paths.backup, filename);
+    
+    if (await fs.pathExists(backupPath)) {
+      await fs.unlink(backupPath);
+    }
+    
+    const stmt = this.db.prepare('DELETE FROM backups WHERE filename = ?');
+    stmt.run(filename);
+    
+    return true;
   }
 
   close() {

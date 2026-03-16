@@ -9,86 +9,122 @@
 ## 功能特性
 
 - **视频浏览**：查看已下载的视频列表，支持缩略图预览
+- **视频播放**：点击缩略图弹窗播放，支持键盘上下键切换
 - **收藏管理**：浏览收藏的视频作品
 - **点赞记录**：查看已点赞的视频
 - **关注列表**：按作者分类浏览关注的账号视频
 - **搜索功能**：支持关键词搜索视频和作者
 - **排序功能**：按点赞数、发布日期、作者等维度排序
+- **管理模式**：批量删除、恢复视频
+- **数据刷新**：从源数据重新构建，自动跳过已删除视频
+- **数据备份**：支持数据库备份和恢复
 
 ## 目录结构
 
 ```
 tick/
-├── 本地库.html          # 主页面入口
-├── 说明.txt             # 使用说明
-├── README.md            # 项目文档
-├── .gitignore           # Git 忽略配置
-└── data/
-    ├── .appdata/        # 应用数据（隐藏目录）
-    │   ├── app.js       # 主程序脚本
-    │   ├── db_videos.js       # 视频数据库
-    │   ├── db_authors.js      # 作者数据库
-    │   ├── db_likes.js        # 点赞数据
-    │   ├── db_bookmarked.js   # 收藏数据
-    │   ├── db_following.js    # 关注数据
-    │   ├── facts.json         # 配置信息
-    │   └── 备份/              # 数据备份目录
-    ├── 关注/            # 关注作者的视频和封面
-    ├── 收藏/            # 收藏视频和封面
-    └── 点赞/            # 点赞视频和封面
+├── electron/           # Electron 主进程
+├── server/             # 后端服务
+├── client/             # 前端代码
+├── data/               # 源数据目录
+│   ├── .appdata/       # 应用数据
+│   ├── 关注/           # 关注作者的视频和封面
+│   ├── 收藏/           # 收藏视频和封面
+│   └── 点赞/           # 点赞视频和封面
+└── dist/               # 打包输出目录
 ```
 
-## 使用方法
+## 开发运行
 
-1. 双击打开 `本地库.html` 文件
-2. 使用浏览器（Chrome、Edge、Safari、Firefox 等）访问
-3. 页面将自动加载本地数据并显示视频列表
+```bash
+# 安装依赖
+npm install
 
-## 数据说明
+# 启动开发服务
+cd server && npm start
 
-### 视频文件
+# 或使用 Electron 启动
+npm start
+```
 
-视频文件以数字 ID 命名（如 `7553519070492249363.mp4`），存储在对应目录下：
-- 关注作者的视频：`data/关注/{作者ID}/视频/`
-- 收藏视频：`data/收藏/视频/`
-- 点赞视频：`data/点赞/视频/`
+## 打包应用
 
-### 封面图片
+### 准备工作
 
-封面图片与视频 ID 对应，存储在 `封面/` 子目录下。
+1. 准备应用图标（可选）：
+   - Mac: `electron/icons/icon.icns` (1024x1024)
+   - Windows: `electron/icons/icon.ico` (256x256)
 
-### 作者头像
+2. 安装依赖并构建前端：
+   ```bash
+   npm install
+   cd server && npm install
+   cd ../client && npm install && npm run build
+   ```
 
-作者头像存储在 `data/关注/头像/` 目录，分为 `large_` 和 `small_` 两种尺寸。
+### 打包命令
 
-## 已知问题
+```bash
+# 打包 Mac 版本
+npm run build:mac
 
-- 部分视频和图片文件可能缺失（下载过程中中断或源视频已删除）
-- 如遇到页面无法加载，请检查 `data/.appdata/app.js` 文件是否存在
+# 打包 Windows 版本
+npm run build:win
 
-## 备份恢复
+# 打包所有平台
+npm run build:all
+```
 
-项目提供自动备份功能，位于 `data/.appdata/备份/` 目录。如遇数据损坏，可从备份目录恢复：
-1. 找到对应日期的备份文件夹
-2. 将备份文件复制到 `data/.appdata/` 目录覆盖当前文件
-3. 刷新页面即可
+打包完成后，输出文件位于 `dist/` 目录：
+- Mac: `抖珍藏视频管理-x.x.x.dmg` 和 `.zip`
+- Windows: `抖珍藏视频管理 Setup x.x.x.exe` 和便携版
+
+## 数据存储
+
+打包后的应用数据存储位置：
+
+- **macOS**: `~/Library/Application Support/tick-video-manager/data/`
+- **Windows**: `%APPDATA%/tick-video-manager/data/`
+
+数据目录结构：
+```
+data/
+├── database.db        # SQLite 数据库（删除记录、备份记录等）
+├── backup/            # 数据库备份目录
+├── logs/              # 日志文件
+└── trash/             # 回收站数据
+```
+
+### 数据备份与恢复
+
+通过 API 进行数据库备份：
+
+```bash
+# 创建备份
+curl -X POST http://localhost:3000/api/backup -H "Content-Type: application/json" -d '{"description":"备份说明"}'
+
+# 查看备份列表
+curl http://localhost:3000/api/backup
+
+# 恢复备份
+curl -X POST http://localhost:3000/api/backup/backup_xxx.db/restore
+```
+
+也可以直接复制 `database.db` 文件进行备份，需要恢复时覆盖即可。
 
 ## 技术栈
 
-- 前端框架：React
-- 样式方案：Styled Components
-- 数据存储：JavaScript 文件（JSON 格式）
+- **前端**: React + Vite
+- **后端**: Express + Node.js
+- **数据库**: SQLite (better-sqlite3)
+- **桌面应用**: Electron
 
 ## 注意事项
 
 - 请勿将本项目放置于优盘、云盘同步文件夹或 iCloud 同步目录
 - macOS 用户请勿放置于"桌面"或"文稿"文件夹（可能触发 iCloud 同步）
-- 建议定期备份整个项目目录
+- 建议定期备份数据库文件
 
 ## 许可证
 
 本项目仅供个人学习和使用。
-
-## todo
-- 关注 删除有问题
-- 打包, 应用与数据分离

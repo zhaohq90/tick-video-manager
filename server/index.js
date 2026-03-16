@@ -12,9 +12,14 @@ app.use(express.json());
 
 app.use('/api', apiRoutes);
 
-app.use('/data', express.static(path.join(__dirname, '../data')));
+const dataPath = config.isPackaged 
+  ? config.paths.sourceData.replace('/.appdata', '')
+  : path.join(__dirname, '../data');
+app.use('/data', express.static(dataPath));
 
-const publicPath = path.join(__dirname, 'public');
+const publicPath = config.isPackaged 
+  ? path.join(__dirname, 'public')
+  : path.join(__dirname, 'public');
 app.use(express.static(publicPath));
 
 app.get('*', (req, res) => {

@@ -6,7 +6,6 @@
 *.bmp
 *.webp
 *.svg
-*.ico
 
 # 视频文件
 *.mp4
@@ -30,3 +29,13 @@ node_modules/
 
 # 前端构建产物（由 Vite 生成）
 server/public/
+
+# Electron 打包输出
+dist/
+
+# SQLite 临时文件
+*.db-shm
+*.db-wal
+
+# 测试文件
+test.txt
