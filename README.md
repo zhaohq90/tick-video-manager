@@ -1,6 +1,6 @@
 # 抖珍藏 - 本地视频库
 
-一个用于浏览本地已下载抖音视频的网页应用。
+一个用于浏览本地已下载抖音视频的桌面应用，支持视频管理、数据备份和应用打包。
 
 ## 项目简介
 
@@ -18,19 +18,30 @@
 - **管理模式**：批量删除、恢复视频
 - **数据刷新**：从源数据重新构建，自动跳过已删除视频
 - **数据备份**：支持数据库备份和恢复
+- **桌面应用**：打包成 Mac/Windows 可执行文件
 
 ## 目录结构
 
 ```
 tick/
 ├── electron/           # Electron 主进程
+│   ├── main.js         # 主进程入口，数据目录选择逻辑
+│   └── preload.js      # 预加载脚本
 ├── server/             # 后端服务
+│   ├── config.js       # 配置文件，支持环境变量
+│   ├── services/       # 业务逻辑
+│   │   └── dataService.js  # SQLite 集成、备份恢复
+│   ├── routes/         # API 路由
+│   │   └── backup.js   # 备份 API
+│   └── utils/          # 工具类
+│       └── logger.js   # 日志工具
 ├── client/             # 前端代码
-├── data/               # 源数据目录
-│   ├── .appdata/       # 应用数据
+├── data/               # 源数据目录（只读）
+│   ├── .appdata/       # 应用初始数据
 │   ├── 关注/           # 关注作者的视频和封面
 │   ├── 收藏/           # 收藏视频和封面
 │   └── 点赞/           # 点赞视频和封面
+├── logs/               # 日志文件目录
 └── dist/               # 打包输出目录
 ```
 
@@ -65,10 +76,10 @@ npm start
 ### 打包命令
 
 ```bash
-# 打包 Mac 版本
+# 打包 Mac 版本（arm64）
 npm run build:mac
 
-# 打包 Windows 版本
+# 打包 Windows 版本（x64）
 npm run build:win
 
 # 打包所有平台
@@ -76,23 +87,24 @@ npm run build:all
 ```
 
 打包完成后，输出文件位于 `dist/` 目录：
-- Mac: `抖珍藏视频管理-x.x.x.dmg` 和 `.zip`
+- Mac: `抖珍藏视频管理-x.x.x-arm64.dmg` 和 `.zip`
 - Windows: `抖珍藏视频管理 Setup x.x.x.exe` 和便携版
 
 ## 数据存储
 
-打包后的应用数据存储位置：
+### 打包后的应用数据存储位置
 
-- **macOS**: `~/Library/Application Support/tick-video-manager/data/`
-- **Windows**: `%APPDATA%/tick-video-manager/data/`
+- **macOS**: `~/Library/Application Support/tick-video-manager/`
+- **Windows**: `%APPDATA%/tick-video-manager/`
 
-数据目录结构：
+### 数据目录结构
+
 ```
-data/
-├── database.db        # SQLite 数据库（删除记录、备份记录等）
-├── backup/            # 数据库备份目录
-├── logs/              # 日志文件
-└── trash/             # 回收站数据
+tick-video-manager/
+├── app-data/           # 应用数据
+│   └── database.db     # SQLite 数据库（删除记录、备份记录等）
+├── backup/             # 数据库备份目录
+└── logs/               # 日志文件
 ```
 
 ### 数据备份与恢复
@@ -117,13 +129,95 @@ curl -X POST http://localhost:3000/api/backup/backup_xxx.db/restore
 - **前端**: React + Vite
 - **后端**: Express + Node.js
 - **数据库**: SQLite (better-sqlite3)
-- **桌面应用**: Electron
+- **桌面应用**: Electron + electron-builder
+
+## 开发记录
+
+### 项目目标
+
+为抖珍藏本地视频库添加完整的视频管理功能，并打包成可执行应用：
+1. 视频播放和管理功能
+2. SQLite 数据库集成，支持删除记录和备份恢复
+3. Electron 打包支持 Mac 和 Windows
+4. 数据库独立存储，应用与数据分离
+
+### 开发约束
+
+- 不修改源文件和页面，全部在新服务中写代码
+- 源数据只读，新服务维护独立数据副本
+- 删除采用逻辑删除，数据存 SQLite
+- 日志文件放在项目根目录 logs/ 下
+- 打包时视频数据不打包，启动时让用户选择数据目录
+
+### 已解决问题
+
+1. **Electron 打包原生模块问题**
+   - 问题：`better-sqlite3` 是原生模块，不能打包进 `app.asar`
+   - 解决：将 server 目录放到 `extraResources` 中，打包到 `Resources/server/`
+
+2. **fs-extra 打包问题**
+   - 问题：`fs-extra` 在 electron/main.js 中使用会报错
+   - 解决：使用原生 `fs` 模块替代
+
+3. **FollowingView 刷新问题**
+   - 问题：使用 `key` 属性会导致组件完全重新挂载
+   - 解决：使用 `refreshKey` prop 配合 useEffect 监听变化触发刷新
+
+4. **回收站缩略图问题**
+   - 问题：封面路径需要根据视频分类动态生成
+   - 解决：根据 category 字段动态构建路径
+     - following → `/data/关注/${authorId}/封面/${id}.jpg`
+     - bookmarked → `/data/收藏/封面/${id}.jpg`
+     - likes → `/data/点赞/封面/${id}.jpg`
+
+### 已完成功能
+
+- ✅ 视频播放弹窗组件
+- ✅ 键盘导航（上/下键切换，Esc 关闭）
+- ✅ 管理模式切换
+- ✅ SQLite 数据库集成
+- ✅ 删除视频时保存元数据
+- ✅ 刷新数据跳过已删除视频
+- ✅ 日志系统（刷新日志、操作日志）
+- ✅ FollowingView 删除后刷新
+- ✅ 回收站缩略图显示
+- ✅ Electron 打包支持
+- ✅ 数据库备份和恢复 API
+- ✅ 启动时选择数据目录
+- ✅ Mac arm64 打包成功（112MB）
+
+### 待完成任务
+
+1. **Windows 打包测试** - 需要在 Windows 环境测试 `npm run build:win`
+2. **应用图标** - 当前使用默认 Electron 图标
+3. **代码签名** - Mac 需要开发者证书签名
+
+### 关键代码说明
+
+**Electron 主进程路径处理** (`electron/main.js`):
+```javascript
+function getResourcePath() {
+  if (app.isPackaged) {
+    return path.join(process.resourcesPath, 'server');
+  }
+  return path.join(__dirname, '..', 'server');
+}
+```
+
+**打包配置** (`package.json`):
+```json
+"extraResources": [
+  { "from": "server", "to": "server", "filter": ["**/*"] },
+  { "from": "data/.appdata", "to": "data/.appdata", "filter": ["**/*"] }
+]
+```
 
 ## 注意事项
 
 - 请勿将本项目放置于优盘、云盘同步文件夹或 iCloud 同步目录
 - macOS 用户请勿放置于"桌面"或"文稿"文件夹（可能触发 iCloud 同步）
 - 建议定期备份数据库文件
+- 打包时视频数据不会打包进应用，首次启动需要选择数据目录
 
 ## 许可证
 
