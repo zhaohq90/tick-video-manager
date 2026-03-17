@@ -1,23 +1,42 @@
-const { app, BrowserWindow, shell, Menu } = require('electron');
+const { app, BrowserWindow, shell, Menu, dialog } = require('electron');
 const path = require('path');
 const fs = require('fs-extra');
 
 let mainWindow = null;
-let serverProcess = null;
+let userSelectedDataPath = null;
+
+function findDataDirectory() {
+  if (userSelectedDataPath) {
+    return userSelectedDataPath;
+  }
+
+  const possiblePaths = [
+    path.join(path.dirname(app.getPath('exe')), 'data'),
+    path.join(path.dirname(app.getPath('exe')), '..', 'data'),
+  ];
+
+  if (app.isPackaged) {
+    possiblePaths.push(
+      path.join(process.resourcesPath, 'data')
+    );
+  } else {
+    possiblePaths.push(
+      path.join(__dirname, '..', 'data')
+    );
+  }
+
+  for (const dataPath of possiblePaths) {
+    const appDataPath = path.join(dataPath, '.appdata');
+    if (fs.existsSync(appDataPath)) {
+      return dataPath;
+    }
+  }
+
+  return null;
+}
 
 function getAppDataPath() {
-  const appName = 'tick-video-manager';
-  let dataPath;
-  
-  if (process.platform === 'darwin') {
-    dataPath = path.join(app.getPath('userData'), 'data');
-  } else if (process.platform === 'win32') {
-    dataPath = path.join(app.getPath('userData'), 'data');
-  } else {
-    dataPath = path.join(app.getPath('userData'), 'data');
-  }
-  
-  return dataPath;
+  return path.join(app.getPath('userData'), 'app-data');
 }
 
 function getResourcePath() {
@@ -27,31 +46,49 @@ function getResourcePath() {
   return path.join(__dirname, '..', 'server');
 }
 
-async function ensureDirectories() {
-  const dataPath = getAppDataPath();
+async function ensureAppDirectories(appDataPath) {
   const dirs = [
-    dataPath,
-    path.join(dataPath, 'backup'),
-    path.join(dataPath, 'logs'),
-    path.join(dataPath, 'logs', 'sync'),
-    path.join(dataPath, 'trash'),
-    path.join(dataPath, 'trash', '.metadata')
+    appDataPath,
+    path.join(appDataPath, 'backup'),
+    path.join(appDataPath, 'logs'),
+    path.join(appDataPath, 'logs', 'sync'),
+    path.join(appDataPath, 'trash'),
+    path.join(appDataPath, 'trash', '.metadata')
   ];
   
   for (const dir of dirs) {
     await fs.ensureDir(dir);
   }
-  
-  return dataPath;
 }
 
-function startServer(dataPath) {
+async function selectDataDirectory() {
+  const result = await dialog.showOpenDialog(mainWindow, {
+    title: '选择数据目录',
+    message: '请选择包含视频数据的 data 目录',
+    properties: ['openDirectory']
+  });
+
+  if (result.canceled || result.filePaths.length === 0) {
+    return null;
+  }
+
+  const selectedPath = result.filePaths[0];
+  const appDataPath = path.join(selectedPath, '.appdata');
+  
+  if (!fs.existsSync(appDataPath)) {
+    dialog.showErrorBox('错误', '所选目录不是有效的数据目录\n请选择包含 .appdata 文件夹的 data 目录');
+    return null;
+  }
+
+  return selectedPath;
+}
+
+function startServer(dataPath, appDataPath) {
   return new Promise((resolve, reject) => {
     const serverPath = getResourcePath();
-    const resourcePath = path.dirname(serverPath);
     
-    process.env.TICK_DATA_PATH = dataPath;
-    process.env.TICK_RESOURCE_PATH = resourcePath;
+    process.env.TICK_DATA_PATH = appDataPath;
+    process.env.TICK_RESOURCE_PATH = dataPath;
     
     const indexPath = path.join(serverPath, 'index.js');
     
@@ -74,8 +111,7 @@ function createWindow() {
     webPreferences: {
       nodeIntegration: false,
       contextIsolation: true
-    },
-    icon: path.join(getResourcePath(), 'public', 'icon.png')
+    }
   });
 
   mainWindow.loadURL('http://localhost:3000');
@@ -93,6 +129,21 @@ function createWindow() {
     {
       label: '文件',
       submenu: [
+        {
+          label: '选择数据目录',
+          click: async () => {
+            const dataPath = await selectDataDirectory();
+            if (dataPath) {
+              userSelectedDataPath = dataPath;
+              dialog.showMessageBox(mainWindow, {
+                type: 'info',
+                message: '数据目录已更新',
+                detail: '请重启应用以应用新的数据目录'
+              });
+            }
+          }
+        },
+        { type: 'separator' },
         { role: 'quit', label: '退出' }
       ]
     },
@@ -111,7 +162,7 @@ function createWindow() {
       label: '帮助',
       submenu: [
         {
-          label: '数据目录',
+          label: '打开应用数据目录',
           click: () => {
             shell.openPath(getAppDataPath());
           }
@@ -120,12 +171,11 @@ function createWindow() {
         {
           label: '关于',
           click: () => {
-            const { dialog } = require('electron');
             dialog.showMessageBox(mainWindow, {
               type: 'info',
               title: '关于',
               message: '抖珍藏视频管理',
-              detail: '版本: 1.0.0\n\n本地视频管理工具'
+              detail: '版本: 1.0.0\n\n本地视频管理工具\n\n数据目录: ' + (findDataDirectory() || '未选择')
             });
           }
         }
@@ -155,12 +205,40 @@ function createWindow() {
 }
 
 app.whenReady().then(async () => {
+  createWindow();
+
+  let dataPath = findDataDirectory();
+  
+  if (!dataPath) {
+    const result = await dialog.showMessageBox(mainWindow, {
+      type: 'question',
+      buttons: ['选择目录', '退出'],
+      defaultId: 0,
+      title: '数据目录未找到',
+      message: '未找到视频数据目录',
+      detail: '请选择包含 .appdata 文件夹的 data 目录\n\n通常该目录位于抖珍藏插件下载位置'
+    });
+
+    if (result.response === 0) {
+      dataPath = await selectDataDirectory();
+      if (dataPath) {
+        userSelectedDataPath = dataPath;
+      }
+    }
+
+    if (!dataPath) {
+      app.quit();
+      return;
+    }
+  }
+
   try {
-    const dataPath = await ensureDirectories();
-    await startServer(dataPath);
-    createWindow();
+    const appDataPath = getAppDataPath();
+    await ensureAppDirectories(appDataPath);
+    await startServer(dataPath, appDataPath);
   } catch (err) {
     console.error('启动失败:', err);
+    dialog.showErrorBox('启动失败', err.message);
     app.quit();
   }
 });

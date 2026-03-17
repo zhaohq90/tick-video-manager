@@ -12,10 +12,8 @@ app.use(express.json());
 
 app.use('/api', apiRoutes);
 
-const dataPath = config.isPackaged 
-  ? config.paths.sourceData.replace('/.appdata', '')
-  : path.join(__dirname, '../data');
-app.use('/data', express.static(dataPath));
+const dataPath = config.paths.dataPath;
+app.use('/data', express.static(path.join(dataPath, 'data')));
 
 const publicPath = config.isPackaged 
   ? path.join(__dirname, 'public')
