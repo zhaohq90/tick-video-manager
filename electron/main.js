@@ -1,6 +1,6 @@
 const { app, BrowserWindow, shell, Menu, dialog } = require('electron');
 const path = require('path');
-const fs = require('fs-extra');
+const fs = require('fs');
 
 let mainWindow = null;
 let userSelectedDataPath = null;
@@ -46,6 +46,12 @@ function getResourcePath() {
   return path.join(__dirname, '..', 'server');
 }
 
+function ensureDirSync(dirPath) {
+  if (!fs.existsSync(dirPath)) {
+    fs.mkdirSync(dirPath, { recursive: true });
+  }
+}
+
 async function ensureAppDirectories(appDataPath) {
   const dirs = [
     appDataPath,
@@ -57,7 +63,7 @@ async function ensureAppDirectories(appDataPath) {
   ];
   
   for (const dir of dirs) {
-    await fs.ensureDir(dir);
+    ensureDirSync(dir);
   }
 }
 
