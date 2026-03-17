@@ -6,6 +6,13 @@
 
 本项目是「抖珍藏」浏览器插件的本地数据浏览页面，用于离线查看已下载的抖音视频内容。所有数据均存储在本地，无需联网即可使用。
 
+## 项目总结
+
+- 架构：`Electron(桌面壳) + Express(内置服务) + React(Vite) + SQLite`
+- 运行方式：启动桌面应用时自动拉起内置 `server`，不需要手动启动服务
+- 数据策略：源视频/图片资源在 `data/`，应用数据库和日志写入 `data/.appdata/app-data/`（便携模式）
+- 可调试性：支持菜单打开 DevTools，也支持 `--debug` / `TICK_DEVTOOLS=1` 自动打开
+
 ## 功能特性
 
 - **视频浏览**：查看已下载的视频列表，支持缩略图预览
@@ -90,9 +97,18 @@ npm run build:all
 
 说明：打包命令会先自动重建 `server` 里的 `better-sqlite3` 原生模块到当前 Electron 版本，避免出现 `NODE_MODULE_VERSION` 不匹配导致应用启动失败。
 
-打包完成后，输出文件位于 `dist/` 目录：
-- Mac: `抖珍藏视频管理-x.x.x-arm64.dmg` 和 `.zip`
-- Windows: `抖珍藏视频管理 Setup x.x.x.exe` 和便携版
+### 打包产物路径
+
+打包完成后，输出文件位于 `dist/`：
+
+- macOS 安装包：`dist/抖珍藏视频管理-x.x.x-arm64.dmg`
+- macOS 应用目录：`dist/mac-arm64/抖珍藏视频管理.app`
+- Windows 安装包：`dist/抖珍藏视频管理 Setup x.x.x.exe`
+
+说明：
+
+- `.dmg` 用于分发安装
+- `.app` 可直接双击运行（不必先安装 dmg）
 
 ## 数据存储
 
@@ -100,6 +116,25 @@ npm run build:all
 
 - **便携模式（推荐）**：当 `xxx.app` 与 `data/` 同级时，数据库与运行数据存到 `data/.appdata/app-data/`
 - **兜底模式**：若未找到可用 `data` 目录，才使用系统用户目录（如 `~/Library/Application Support/tick-video-manager/`）
+
+### 便携版目录结构（推荐）
+
+将 `.app` 与 `data` 放在同一目录，可整体复制到任意位置运行：
+
+```text
+你的目录/
+├── 抖珍藏视频管理.app
+└── data/
+    ├── 关注/
+    ├── 收藏/
+    ├── 点赞/
+    └── .appdata/
+        ├── db_videos.js ...
+        └── app-data/
+            ├── database.db
+            ├── backup/
+            └── logs/
+```
 
 ### 数据目录结构
 
