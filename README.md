@@ -98,17 +98,19 @@ npm run build:all
 
 ### 打包后的应用数据存储位置
 
-- **macOS**: `~/Library/Application Support/tick-video-manager/`
-- **Windows**: `%APPDATA%/tick-video-manager/`
+- **便携模式（推荐）**：当 `xxx.app` 与 `data/` 同级时，数据库与运行数据存到 `data/.appdata/app-data/`
+- **兜底模式**：若未找到可用 `data` 目录，才使用系统用户目录（如 `~/Library/Application Support/tick-video-manager/`）
 
 ### 数据目录结构
 
-```
-tick-video-manager/
-├── app-data/           # 应用数据
-│   └── database.db     # SQLite 数据库（删除记录、备份记录等）
-├── backup/             # 数据库备份目录
-└── logs/               # 日志文件
+```text
+data/
+└── .appdata/
+    ├── db_videos.js ...        # 原始数据
+    └── app-data/
+        ├── database.db         # SQLite 数据库（删除记录、备份记录等）
+        ├── backup/             # 数据库备份目录
+        └── logs/               # 日志目录
 ```
 
 ### 数据备份与恢复

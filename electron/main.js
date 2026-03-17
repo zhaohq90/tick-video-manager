@@ -6,6 +6,7 @@ let mainWindow = null;
 let userSelectedDataPath = null;
 let serverInstance = null;
 let serverPort = null;
+let runtimeAppDataPath = null;
 const shouldOpenDevTools = process.argv.includes('--debug') || process.env.TICK_DEVTOOLS === '1';
 
 function findDataDirectory() {
@@ -16,6 +17,7 @@ function findDataDirectory() {
   const possiblePaths = [
     path.join(path.dirname(app.getPath('exe')), 'data'),
     path.join(path.dirname(app.getPath('exe')), '..', 'data'),
+    path.join(path.dirname(app.getPath('exe')), '..', '..', '..', 'data'),
   ];
 
   if (app.isPackaged) {
@@ -38,7 +40,11 @@ function findDataDirectory() {
   return null;
 }
 
-function getAppDataPath() {
+function getAppDataPath(dataPath) {
+  if (dataPath) {
+    return path.join(dataPath, '.appdata', 'app-data');
+  }
+
   return path.join(app.getPath('userData'), 'app-data');
 }
 
@@ -178,7 +184,7 @@ function createWindow(port) {
         {
           label: '打开应用数据目录',
           click: () => {
-            shell.openPath(getAppDataPath());
+            shell.openPath(runtimeAppDataPath || getAppDataPath(findDataDirectory()));
           }
         },
         { type: 'separator' },
@@ -245,7 +251,8 @@ app.whenReady().then(async () => {
   }
 
   try {
-    const appDataPath = getAppDataPath();
+    const appDataPath = getAppDataPath(dataPath);
+    runtimeAppDataPath = appDataPath;
     await ensureAppDirectories(appDataPath);
     const port = await startServer(dataPath, appDataPath);
     createWindow(port);
