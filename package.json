@@ -5,10 +5,11 @@
   "main": "electron/main.js",
   "scripts": {
     "start": "electron .",
-    "build": "electron-builder",
-    "build:mac": "electron-builder --mac",
-    "build:win": "electron-builder --win",
-    "build:all": "electron-builder --mac --win",
+    "rebuild:native": "node electron/rebuild-native.js",
+    "build": "npm run rebuild:native && electron-builder",
+    "build:mac": "npm run rebuild:native && electron-builder --mac",
+    "build:win": "npm run rebuild:native && electron-builder --win",
+    "build:all": "npm run rebuild:native && electron-builder --mac --win",
     "postinstall": "cd server && npm install && cd ../client && npm install && npm run build"
   },
   "author": "",

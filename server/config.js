@@ -4,14 +4,26 @@ const fs = require('fs-extra');
 function getConfig() {
   const isPackaged = process.env.TICK_DATA_PATH !== undefined;
   
-  let appDataPath, dataPath;
+  let appDataPath;
+  let projectPath;
+  let dataRoot;
   
   if (isPackaged) {
     appDataPath = process.env.TICK_DATA_PATH;
-    dataPath = process.env.TICK_RESOURCE_PATH;
+    const resourcePath = process.env.TICK_RESOURCE_PATH;
+    projectPath = resourcePath;
+
+    const directDataRoot = resourcePath;
+    const nestedDataRoot = path.join(resourcePath, 'data');
+    if (fs.existsSync(path.join(directDataRoot, '.appdata'))) {
+      dataRoot = directDataRoot;
+    } else {
+      dataRoot = nestedDataRoot;
+    }
   } else {
     appDataPath = path.join(__dirname, '..', '.server-data');
-    dataPath = path.join(__dirname, '..');
+    projectPath = path.join(__dirname, '..');
+    dataRoot = path.join(projectPath, 'data');
   }
   
   return {
@@ -19,17 +31,19 @@ function getConfig() {
     isPackaged,
     paths: {
       appDataPath,
-      dataPath,
-      sourceData: path.join(dataPath, 'data', '.appdata'),
+      projectPath,
+      dataPath: projectPath,
+      dataRoot,
+      sourceData: path.join(dataRoot, '.appdata'),
       serverData: appDataPath,
       trash: path.join(appDataPath, 'trash'),
       logs: path.join(appDataPath, 'logs'),
       backup: path.join(appDataPath, 'backup'),
       database: path.join(appDataPath, 'database.db'),
       videos: {
-        following: path.join(dataPath, 'data', '关注'),
-        bookmarked: path.join(dataPath, 'data', '收藏'),
-        likes: path.join(dataPath, 'data', '点赞')
+        following: path.join(dataRoot, '关注'),
+        bookmarked: path.join(dataRoot, '收藏'),
+        likes: path.join(dataRoot, '点赞')
       }
     },
     categories: {

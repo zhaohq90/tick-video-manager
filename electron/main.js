@@ -4,6 +4,9 @@ const fs = require('fs');
 
 let mainWindow = null;
 let userSelectedDataPath = null;
+let serverInstance = null;
+let serverPort = null;
+const shouldOpenDevTools = process.argv.includes('--debug') || process.env.TICK_DEVTOOLS === '1';
 
 function findDataDirectory() {
   if (userSelectedDataPath) {
@@ -68,7 +71,7 @@ async function ensureAppDirectories(appDataPath) {
 }
 
 async function selectDataDirectory() {
-  const result = await dialog.showOpenDialog(mainWindow, {
+  const result = await dialog.showOpenDialog(mainWindow ?? undefined, {
     title: '选择数据目录',
     message: '请选择包含视频数据的 data 目录',
     properties: ['openDirectory']
@@ -89,25 +92,26 @@ async function selectDataDirectory() {
   return selectedPath;
 }
 
-function startServer(dataPath, appDataPath) {
-  return new Promise((resolve, reject) => {
-    const serverPath = getResourcePath();
-    
-    process.env.TICK_DATA_PATH = appDataPath;
-    process.env.TICK_RESOURCE_PATH = dataPath;
-    
-    const indexPath = path.join(serverPath, 'index.js');
-    
-    try {
-      require(indexPath);
-      setTimeout(() => resolve(3000), 1000);
-    } catch (err) {
-      reject(err);
-    }
+async function startServer(dataPath, appDataPath) {
+  const serverPath = getResourcePath();
+
+  process.env.TICK_DATA_PATH = appDataPath;
+  process.env.TICK_RESOURCE_PATH = dataPath;
+
+  const indexPath = path.join(serverPath, 'index.js');
+  const { start } = require(indexPath);
+  const { server, port } = await start({
+    port: app.isPackaged ? 0 : 3000,
+    autoOpenBrowser: false
   });
+
+  serverInstance = server;
+  serverPort = port;
+
+  return port;
 }
 
-function createWindow() {
+function createWindow(port) {
   mainWindow = new BrowserWindow({
     width: 1200,
     height: 800,
@@ -120,7 +124,11 @@ function createWindow() {
     }
   });
 
-  mainWindow.loadURL('http://localhost:3000');
+  mainWindow.loadURL(`http://localhost:${port}`);
+
+  if (shouldOpenDevTools) {
+    mainWindow.webContents.openDevTools({ mode: 'detach' });
+  }
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     shell.openExternal(url);
@@ -157,7 +165,7 @@ function createWindow() {
       label: '视图',
       submenu: [
         { role: 'reload', label: '刷新' },
-        { role: 'toggleDevTools', label: '开发者工具' },
+        { role: 'toggleDevTools', label: '开发者工具', accelerator: 'CmdOrCtrl+Alt+I' },
         { type: 'separator' },
         { role: 'resetZoom', label: '重置缩放' },
         { role: 'zoomIn', label: '放大' },
@@ -211,12 +219,10 @@ function createWindow() {
 }
 
 app.whenReady().then(async () => {
-  createWindow();
-
   let dataPath = findDataDirectory();
   
   if (!dataPath) {
-    const result = await dialog.showMessageBox(mainWindow, {
+    const result = await dialog.showMessageBox({
       type: 'question',
       buttons: ['选择目录', '退出'],
       defaultId: 0,
@@ -241,7 +247,8 @@ app.whenReady().then(async () => {
   try {
     const appDataPath = getAppDataPath();
     await ensureAppDirectories(appDataPath);
-    await startServer(dataPath, appDataPath);
+    const port = await startServer(dataPath, appDataPath);
+    createWindow(port);
   } catch (err) {
     console.error('启动失败:', err);
     dialog.showErrorBox('启动失败', err.message);
@@ -256,12 +263,17 @@ app.on('window-all-closed', () => {
 });
 
 app.on('activate', () => {
-  if (mainWindow === null) {
-    createWindow();
+  if (mainWindow === null && serverPort !== null) {
+    createWindow(serverPort);
   }
 });
 
 app.on('before-quit', () => {
+  if (serverInstance) {
+    serverInstance.close();
+    serverInstance = null;
+  }
+
   if (mainWindow) {
     mainWindow.removeAllListeners('close');
     mainWindow.close();

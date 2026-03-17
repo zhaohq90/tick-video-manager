@@ -60,6 +60,8 @@ npm start
 
 ## 打包应用
 
+说明：打包后的应用已内置 `server`，正常使用时不需要额外手动启动 `server/index.js`。
+
 ### 准备工作
 
 1. 准备应用图标（可选）：
@@ -86,6 +88,8 @@ npm run build:win
 npm run build:all
 ```
 
+说明：打包命令会先自动重建 `server` 里的 `better-sqlite3` 原生模块到当前 Electron 版本，避免出现 `NODE_MODULE_VERSION` 不匹配导致应用启动失败。
+
 打包完成后，输出文件位于 `dist/` 目录：
 - Mac: `抖珍藏视频管理-x.x.x-arm64.dmg` 和 `.zip`
 - Windows: `抖珍藏视频管理 Setup x.x.x.exe` 和便携版
@@ -109,7 +113,7 @@ tick-video-manager/
 
 ### 数据备份与恢复
 
-通过 API 进行数据库备份：
+开发模式下可通过 API 进行数据库备份：
 
 ```bash
 # 创建备份
@@ -218,6 +222,8 @@ function getResourcePath() {
 - macOS 用户请勿放置于"桌面"或"文稿"文件夹（可能触发 iCloud 同步）
 - 建议定期备份数据库文件
 - 打包时视频数据不会打包进应用，首次启动需要选择数据目录
+- 打包后的应用会自动选择一个可用的本地端口启动内置服务，避免与机器上已占用的 `3000` 端口冲突
+- 如需调试打包应用，可通过菜单 `视图 -> 开发者工具`（快捷键 `CmdOrCtrl+Alt+I`）打开控制台和网络面板；也可用 `TICK_DEVTOOLS=1` 或 `--debug` 启动时自动打开 DevTools
 
 ## 许可证
 

@@ -12,8 +12,8 @@ app.use(express.json());
 
 app.use('/api', apiRoutes);
 
-const dataPath = config.paths.dataPath;
-app.use('/data', express.static(path.join(dataPath, 'data')));
+const dataRoot = config.paths.dataRoot;
+app.use('/data', express.static(dataRoot));
 
 const publicPath = config.isPackaged 
   ? path.join(__dirname, 'public')
@@ -24,22 +24,25 @@ app.get('*', (req, res) => {
   res.sendFile(path.join(publicPath, 'index.html'));
 });
 
-const PORT = config.port;
+async function start(options = {}) {
+  const port = options.port ?? config.port;
+  const autoOpenBrowser = options.autoOpenBrowser ?? config.autoOpenBrowser;
 
-async function start() {
-  try {
-    console.log('正在初始化数据...');
-    await dataService.init();
+  console.log('正在初始化数据...');
+  await dataService.init();
 
-    app.listen(PORT, () => {
+  return new Promise((resolve, reject) => {
+    const server = app.listen(port, () => {
+      const actualPort = server.address().port;
+
       console.log(`\n=================================`);
       console.log(`  抖珍藏视频管理服务已启动`);
-      console.log(`  地址: http://localhost:${PORT}`);
+      console.log(`  地址: http://localhost:${actualPort}`);
       console.log(`=================================\n`);
 
-      if (config.autoOpenBrowser) {
+      if (autoOpenBrowser) {
         const { exec } = require('child_process');
-        const url = `http://localhost:${PORT}`;
+        const url = `http://localhost:${actualPort}`;
 
         const platform = process.platform;
         if (platform === 'darwin') {
@@ -48,11 +51,21 @@ async function start() {
           exec(`start ${url}`);
         }
       }
+
+      resolve({ app, server, port: actualPort });
     });
-  } catch (e) {
-    console.error('启动失败:', e.message);
-    process.exit(1);
-  }
+
+    server.once('error', (error) => {
+      reject(error);
+    });
+  });
 }
 
-start();
+module.exports = { app, start };
+
+if (require.main === module) {
+  start().catch((error) => {
+    console.error('启动失败:', error.message);
+    process.exit(1);
+  });
+}
