@@ -25,12 +25,16 @@
       "output": "dist"
     },
     "files": [
-      "electron/**/*",
-      "server/**/*",
-      "!server/node_modules/.cache",
-      "!server/.DS_Store"
+      "electron/**/*"
     ],
     "extraResources": [
+      {
+        "from": "server",
+        "to": "server",
+        "filter": [
+          "**/*"
+        ]
+      },
       {
         "from": "data/.appdata",
         "to": "data/.appdata",
